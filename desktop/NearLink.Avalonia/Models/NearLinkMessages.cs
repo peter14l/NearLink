@@ -235,6 +235,21 @@ public sealed class WireMessage
     // Phase 4: Android Apps
     [JsonPropertyName("apps")]
     public List<AndroidAppItem>? Apps { get; set; }
+
+    [JsonPropertyName("x1")]
+    public double? X1 { get; set; }
+
+    [JsonPropertyName("y1")]
+    public double? Y1 { get; set; }
+
+    [JsonPropertyName("x2")]
+    public double? X2 { get; set; }
+
+    [JsonPropertyName("y2")]
+    public double? Y2 { get; set; }
+
+    [JsonPropertyName("durationMs")]
+    public long? DurationMs { get; set; }
 }
 
 public static class WireFraming

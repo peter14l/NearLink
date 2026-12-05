@@ -839,7 +839,7 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel Spacing="2">
                         <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Android Apps" />
-                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Stream individual Android apps on your PC via scrcpy" />
+                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Stream phone screen &amp; apps over Wi-Fi (zero ADB)" />
                     </StackPanel>
                     <TextBox x:Name="AppSearchBox" Grid.Column="1" VerticalAlignment="Center" PlaceholderText="Search apps..." TextChanged="OnAppSearchChanged" />
                     <Button Grid.Column="2" VerticalAlignment="Center" Click="OnRefreshApps" Content="Refresh Apps" CornerRadius="8" />

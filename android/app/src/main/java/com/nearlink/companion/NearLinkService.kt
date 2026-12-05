@@ -12,9 +12,16 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
 import android.media.AudioManager
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
@@ -59,9 +66,12 @@ class NearLinkService : Service() {
         const val ACTION_FORGET = "com.nearlink.FORGET"
         const val ACTION_SEND_CLIPBOARD = "com.nearlink.SEND_CLIPBOARD"
         const val ACTION_SEND_FILE = "com.nearlink.SEND_FILE"
+        const val ACTION_START_PROJECTION = "com.nearlink.START_PROJECTION"
         const val EXTRA_HOST = "host"
         const val EXTRA_PIN = "pin"
         const val EXTRA_FILE_URI = "file_uri"
+        const val EXTRA_RESULT_CODE = "result_code"
+        const val EXTRA_RESULT_DATA = "result_data"
 
         private const val PREFS_NAME = "nearlink_prefs"
         private const val KEY_PC_ID = "pc_id"
@@ -125,12 +135,20 @@ class NearLinkService : Service() {
     private var outputStream: DataOutputStream? = null
 
     private var telephonyCallback: Any? = null
+    private var mediaProjection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var imageReader: ImageReader? = null
+    private var lastFrameMs: Long = 0L
 
     override fun onCreate() {
         super.onCreate()
         instance = this
         createNotificationChannel()
-        startForeground(NOTIF_ID, buildNotification("Waiting to pair..."))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIF_ID, buildNotification("Waiting to pair..."), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        } else {
+            startForeground(NOTIF_ID, buildNotification("Waiting to pair..."))
+        }
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         pairedPcName = prefs.getString(KEY_PC_NAME, null)
         val savedHost = prefs.getString(KEY_PC_HOST, null)
@@ -168,6 +186,14 @@ class NearLinkService : Service() {
                     sendFileUri(Uri.parse(uriStr))
                 }
             }
+            ACTION_START_PROJECTION -> {
+                val code = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
+                @Suppress("DEPRECATION")
+                val data = intent.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
+                if (data != null) {
+                    beginMediaProjection(code, data)
+                }
+            }
         }
         return START_STICKY
     }
@@ -177,6 +203,7 @@ class NearLinkService : Service() {
     override fun onDestroy() {
         discoveryRunning.set(false)
         reconnectRunning.set(false)
+        stopScreenStream()
         unregisterCallStateListener()
         disconnect()
         ioExecutor.shutdownNow()
@@ -372,8 +399,133 @@ class NearLinkService : Service() {
             "sms_send" -> sendSms(msg.optString("address"), msg.optString("body"))
             "call_log_request" -> sendCallLog()
             "call_action" -> handleCallAction(msg.optString("action"), msg.optString("number"))
-            // Phase 4: Apps
+            // Phase 4: Apps & In-App Screen Streaming
             "apps_request" -> sendInstalledApps()
+            "screen_stream_start" -> startScreenStream(msg.optString("packageName"))
+            "screen_stream_stop" -> stopScreenStream()
+            "screen_touch" -> handleScreenTouch(msg)
+        }
+    }
+
+    private fun startScreenStream(packageName: String) {
+        if (packageName.isNotBlank()) {
+            try {
+                val launch = packageManager.getLaunchIntentForPackage(packageName)
+                if (launch != null) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(launch)
+                }
+            } catch (_: Exception) {
+            }
+        }
+        if (mediaProjection != null && virtualDisplay != null) {
+            return
+        }
+        val intent = Intent(this, ScreenMirrorActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        startActivity(intent)
+    }
+
+    private fun beginMediaProjection(resultCode: Int, data: Intent) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIF_ID,
+                    buildNotification("Streaming screen to PC..."),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                )
+            }
+            val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            val proj = mgr.getMediaProjection(resultCode, data) ?: return
+            mediaProjection = proj
+
+            val dm = resources.displayMetrics
+            val width = 540
+            val height = (width * dm.heightPixels / dm.widthPixels.coerceAtLeast(1)).coerceIn(720, 1440)
+            val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+            imageReader = reader
+
+            reader.setOnImageAvailableListener({ r ->
+                val img = r.acquireLatestImage() ?: return@setOnImageAvailableListener
+                try {
+                    val now = System.currentTimeMillis()
+                    if (now - lastFrameMs < 65) return@setOnImageAvailableListener
+                    lastFrameMs = now
+                    val plane = img.planes[0]
+                    val buffer = plane.buffer
+                    val pixelStride = plane.pixelStride
+                    val rowStride = plane.rowStride
+                    val rowPadding = rowStride - pixelStride * width
+                    val rawBmp = Bitmap.createBitmap(width + rowPadding / pixelStride, height, Bitmap.Config.ARGB_8888)
+                    rawBmp.copyPixelsFromBuffer(buffer)
+                    val cropped = if (rowPadding > 0) Bitmap.createBitmap(rawBmp, 0, 0, width, height) else rawBmp
+                    val baos = ByteArrayOutputStream()
+                    cropped.compress(Bitmap.CompressFormat.JPEG, 55, baos)
+                    if (cropped !== rawBmp) cropped.recycle()
+                    rawBmp.recycle()
+                    val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                    enqueueSend(JSONObject().apply {
+                        put("type", "screen_frame")
+                        put("base64Data", b64)
+                    })
+                } catch (_: Exception) {
+                } finally {
+                    img.close()
+                }
+            }, mainHandler)
+
+            virtualDisplay = proj.createVirtualDisplay(
+                "NearLinkMirror",
+                width,
+                height,
+                dm.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                reader.surface,
+                null,
+                mainHandler
+            )
+        } catch (_: Exception) {
+            stopScreenStream()
+        }
+    }
+
+    private fun stopScreenStream() {
+        try {
+            virtualDisplay?.release()
+        } catch (_: Exception) {
+        }
+        virtualDisplay = null
+        try {
+            imageReader?.close()
+        } catch (_: Exception) {
+        }
+        imageReader = null
+        try {
+            mediaProjection?.stop()
+        } catch (_: Exception) {
+        }
+        mediaProjection = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                startForeground(NOTIF_ID, buildNotification(lastStatusText), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun handleScreenTouch(msg: JSONObject) {
+        val acc = NearLinkAccessibilityService.instance ?: return
+        when (msg.optString("action")) {
+            "tap" -> acc.performTap(msg.optDouble("x1", 0.5).toFloat(), msg.optDouble("y1", 0.5).toFloat())
+            "swipe" -> acc.performSwipe(
+                msg.optDouble("x1", 0.5).toFloat(),
+                msg.optDouble("y1", 0.5).toFloat(),
+                msg.optDouble("x2", 0.5).toFloat(),
+                msg.optDouble("y2", 0.5).toFloat(),
+                msg.optLong("durationMs", 180L)
+            )
+            "back", "home", "recents" -> acc.performNav(msg.optString("action"))
         }
     }
 

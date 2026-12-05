@@ -1,0 +1,28 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="NearLink.Avalonia.ScreenStreamWindow"
+        Title="NearLink Screen"
+        Width="410"
+        Height="840"
+        Background="#0E1116">
+
+    <Grid RowDefinitions="*,Auto">
+        <Grid Grid.Row="0" Background="#0E1116">
+            <TextBlock x:Name="WaitingText"
+                       Text="Accept 'Start now' on your phone to stream..."
+                       Foreground="#9CA3AF"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center" />
+            <Image x:Name="ScreenImage"
+                   Stretch="Uniform"
+                   PointerPressed="OnPointerPressed"
+                   PointerReleased="OnPointerReleased" />
+        </Grid>
+
+        <Grid Grid.Row="1" Background="#161A22" ColumnDefinitions="*,*,*" Margin="0">
+            <Button Grid.Column="0" Margin="8,8,4,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Content="Back" Click="OnBack" />
+            <Button Grid.Column="1" Margin="4,8,4,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Content="Home" Click="OnHome" />
+            <Button Grid.Column="2" Margin="4,8,8,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Content="Recents" Click="OnRecents" />
+        </Grid>
+    </Grid>
+</Window>

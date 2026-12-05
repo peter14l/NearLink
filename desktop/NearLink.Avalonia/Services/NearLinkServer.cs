@@ -43,6 +43,7 @@ public sealed class NearLinkServer : IDisposable
     public event Action<CallEventModel>? CallEventReceived;
     public event Action<List<AndroidAppItem>>? AppsReceived;
     public event Action<string>? WallpaperReceived;
+    public event Action<string>? ScreenFrameReceived;
     public event Action<string, string, int>? TransferProgress;
     public event Action<string>? LogMessage;
 
@@ -143,6 +144,24 @@ public sealed class NearLinkServer : IDisposable
 
     public async Task RequestAppsAsync() =>
         await SendAsync(new WireMessage { Type = "apps_request" });
+
+    public async Task StartScreenStreamAsync(string? packageName = null) =>
+        await SendAsync(new WireMessage { Type = "screen_stream_start", PackageName = packageName });
+
+    public async Task StopScreenStreamAsync() =>
+        await SendAsync(new WireMessage { Type = "screen_stream_stop" });
+
+    public async Task SendScreenTouchAsync(string action, double x1 = 0, double y1 = 0, double x2 = 0, double y2 = 0, long durationMs = 150) =>
+        await SendAsync(new WireMessage
+        {
+            Type = "screen_touch",
+            Action = action,
+            X1 = x1,
+            Y1 = y1,
+            X2 = x2,
+            Y2 = y2,
+            DurationMs = durationMs,
+        });
 
     private async Task SendAsync(WireMessage msg)
     {
@@ -451,6 +470,13 @@ public sealed class NearLinkServer : IDisposable
                 if (msg.Apps is not null)
                 {
                     AppsReceived?.Invoke(msg.Apps);
+                }
+                break;
+
+            case "screen_frame":
+                if (!string.IsNullOrEmpty(msg.Base64Data))
+                {
+                    ScreenFrameReceived?.Invoke(msg.Base64Data);
                 }
                 break;
         }

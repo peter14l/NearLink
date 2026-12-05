@@ -139,6 +139,7 @@ private fun NearLinkScreen() {
     var dndAccess by remember { mutableStateOf(hasDndAccess(context)) }
     var mediaSmsPhoneAccess by remember { mutableStateOf(hasFeaturePermissions(context)) }
     var batteryUnrestricted by remember { mutableStateOf(isBatteryUnrestricted(context)) }
+    var touchAccess by remember { mutableStateOf(NearLinkAccessibilityService.instance != null) }
     var transferName by remember { mutableStateOf(NearLinkService.transferFileName) }
     var transferDir by remember { mutableStateOf(NearLinkService.transferDirection) }
     var transferProg by remember { mutableStateOf(NearLinkService.transferProgress) }
@@ -175,6 +176,7 @@ private fun NearLinkScreen() {
             transferDir = NearLinkService.transferDirection
             transferProg = NearLinkService.transferProgress
             batteryUnrestricted = isBatteryUnrestricted(context)
+            touchAccess = NearLinkAccessibilityService.instance != null
         }
         onDispose {
             NearLinkService.onStateChanged = null
@@ -461,6 +463,14 @@ private fun NearLinkScreen() {
                     granted = mediaSmsPhoneAccess,
                     onClick = {
                         permLauncher.launch(requiredFeaturePermissions())
+                    }
+                )
+                PermissionRow(
+                    title = "Touch Control (App Mirroring)",
+                    subtitle = "Allow controlling streamed phone screen from PC",
+                    granted = touchAccess,
+                    onClick = {
+                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     }
                 )
                 PermissionRow(

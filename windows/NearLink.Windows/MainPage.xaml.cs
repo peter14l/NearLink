@@ -628,94 +628,10 @@ public sealed partial class MainPage : Page
         {
             return;
         }
-
-        string? scrcpyExe = FindScrcpyExecutable();
-        if (scrcpyExe is null)
-        {
-            var dlg = new ContentDialog
-            {
-                XamlRoot = this.XamlRoot,
-                Title = "scrcpy is not installed",
-                Content = "NearLink uses scrcpy to stream Android apps in their own Windows window without opening them on your phone.\n\nDo you want to install scrcpy now via WinGet?",
-                PrimaryButtonText = "Install scrcpy",
-                CloseButtonText = "Cancel",
-                DefaultButton = ContentDialogButton.Primary,
-            };
-
-            if (await dlg.ShowAsync() != ContentDialogResult.Primary)
-            {
-                return;
-            }
-
-            ScrcpyInstallBanner.Visibility = Visibility.Visible;
-            ScrcpyInstallText.Text = "Installing scrcpy via WinGet (Genymobile.scrcpy)...";
-            StatusLogText.Text = "Installing scrcpy...";
-
-            int exitCode = await Task.Run(() =>
-            {
-                using var proc = Process.Start(new ProcessStartInfo
-                {
-                    FileName = "winget",
-                    Arguments = "install --id Genymobile.scrcpy -e --accept-package-agreements --accept-source-agreements",
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                });
-                proc?.WaitForExit();
-                return proc?.ExitCode ?? -1;
-            });
-
-            scrcpyExe = FindScrcpyExecutable();
-            ScrcpyInstallBanner.Visibility = Visibility.Collapsed;
-            if (scrcpyExe is null)
-            {
-                StatusLogText.Text = $"scrcpy install exited ({exitCode}). Restart NearLink or install manually.";
-                return;
-            }
-        }
-
-        Process.Start(new ProcessStartInfo
-        {
-            FileName = scrcpyExe,
-            Arguments = $"--new-display=720x1440/280 --no-vd-system-decorations --turn-screen-off --window-width=410 --window-height=820 --start-app={pkg}",
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        });
-        StatusLogText.Text = $"Streaming {pkg} (screen curtain on)";
-    }
-
-    private static string? FindScrcpyExecutable()
-    {
-        string wingetDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Microsoft", "WinGet", "Packages");
-        if (Directory.Exists(wingetDir))
-        {
-            var found = Directory.GetFiles(wingetDir, "scrcpy.exe", SearchOption.AllDirectories).FirstOrDefault();
-            if (found is not null)
-            {
-                return found;
-            }
-        }
-        try
-        {
-            using var p = Process.Start(new ProcessStartInfo
-            {
-                FileName = "where.exe",
-                Arguments = "scrcpy",
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            });
-            string? line = p?.StandardOutput.ReadLine();
-            p?.WaitForExit(1000);
-            if (!string.IsNullOrWhiteSpace(line) && File.Exists(line))
-            {
-                return line.Trim();
-            }
-        }
-        catch
-        {
-        }
-        return null;
+        string label = _allApps.FirstOrDefault(a => a.PackageName == pkg)?.Label ?? pkg;
+        var win = new ScreenStreamWindow(_server, $"NearLink — {label}");
+        win.Activate();
+        await _server.StartScreenStreamAsync(pkg);
+        StatusLogText.Text = $"Streaming {label} over Wi-Fi...";
     }
 }
