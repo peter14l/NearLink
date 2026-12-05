@@ -6,6 +6,8 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.Windows.AppNotifications;
+using Microsoft.Windows.AppNotifications.Builder;
 using NearLink_Windows.Models;
 using NearLink_Windows.Services;
 using Windows.ApplicationModel.DataTransfer;
@@ -77,7 +79,34 @@ public sealed partial class MainPage : Page
         _server.TransferProgress += (name, dir, pct) => DispatcherQueue.TryEnqueue(() => UpdateTransferCard(name, dir, pct));
         _server.LogMessage += msg => DispatcherQueue.TryEnqueue(() => StatusLogText.Text = msg);
 
+        try
+        {
+            AppNotificationManager.Default.NotificationInvoked += OnNativeNotificationInvoked;
+            AppNotificationManager.Default.Register();
+        }
+        catch
+        {
+        }
+
         _server.Start();
+    }
+
+    private async void OnNativeNotificationInvoked(AppNotificationManager sender, AppNotificationActivatedEventArgs args)
+    {
+        if (!args.Arguments.TryGetValue("id", out string? id) || string.IsNullOrEmpty(id))
+        {
+            return;
+        }
+        args.Arguments.TryGetValue("action", out string? action);
+        if (action == "reply" && args.UserInput.TryGetValue("reply", out string? replyText) && !string.IsNullOrWhiteSpace(replyText))
+        {
+            await _server.SendNotificationReplyAsync(id, replyText.Trim());
+        }
+        else if (action == "dismiss")
+        {
+            DispatcherQueue.TryEnqueue(() => RemoveNotification(id));
+            await _server.SendNotificationDismissAsync(id);
+        }
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -153,15 +182,37 @@ public sealed partial class MainPage : Page
 
         if (!MainWindow.IsWindowVisible)
         {
-            var popup = new NotificationPopupWindow(
-                item,
-                _server.SendNotificationReplyAsync,
-                id =>
-                {
-                    RemoveNotification(id);
-                    return _server.SendNotificationDismissAsync(id);
-                });
-            popup.Activate();
+            ShowNativeToast(item);
+        }
+    }
+
+    private static void ShowNativeToast(NotificationItem item)
+    {
+        try
+        {
+            var builder = new AppNotificationBuilder()
+                .AddText(item.AppName)
+                .AddText(string.IsNullOrWhiteSpace(item.Title) ? item.Text : $"{item.Title}: {item.Text}")
+                .AddArgument("id", item.Id);
+
+            if (item.CanReply)
+            {
+                builder
+                    .AddTextBox("reply", "Quick reply...", "")
+                    .AddButton(new AppNotificationButton("Send")
+                        .AddArgument("action", "reply")
+                        .AddArgument("id", item.Id)
+                        .SetInputId("reply"));
+            }
+
+            builder.AddButton(new AppNotificationButton("Dismiss")
+                .AddArgument("action", "dismiss")
+                .AddArgument("id", item.Id));
+
+            AppNotificationManager.Default.Show(builder.BuildNotification());
+        }
+        catch
+        {
         }
     }
 

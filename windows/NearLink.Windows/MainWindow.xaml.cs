@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.Windows.AppNotifications;
 using NearLink_Windows.Services;
 
 // To learn more about WinUI, the WinUI project structure,
@@ -56,6 +57,7 @@ public sealed partial class MainWindow : Window
         _tray.ExitRequested += () => DispatcherQueue.TryEnqueue(() =>
         {
             _allowExit = true;
+            try { AppNotificationManager.Default.Unregister(); } catch { }
             _tray.Dispose();
             Application.Current.Exit();
         });
