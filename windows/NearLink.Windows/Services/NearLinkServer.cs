@@ -353,6 +353,16 @@ public sealed class NearLinkServer : IDisposable
 
             try
             {
+                using var heartbeatCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                _ = Task.Run(async () =>
+                {
+                    while (!heartbeatCts.Token.IsCancellationRequested)
+                    {
+                        await Task.Delay(5000, heartbeatCts.Token);
+                        await SendAsync(new WireMessage { Type = "ping" });
+                    }
+                }, heartbeatCts.Token);
+
                 while (!ct.IsCancellationRequested)
                 {
                     var msg = await WireFraming.ReadMessageAsync(stream, ct);
@@ -362,6 +372,7 @@ public sealed class NearLinkServer : IDisposable
                     }
                     DispatchIncoming(peerName, msg);
                 }
+                heartbeatCts.Cancel();
             }
             catch (OperationCanceledException)
             {

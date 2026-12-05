@@ -292,6 +292,7 @@ class NearLinkService : Service() {
                 val sock = Socket()
                 sock.connect(InetSocketAddress(host, CONTROL_TCP_PORT), 5000)
                 sock.tcpNoDelay = true
+                sock.soTimeout = 15000
                 val out = DataOutputStream(sock.getOutputStream())
                 val inp = DataInputStream(sock.getInputStream())
 
