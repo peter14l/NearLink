@@ -639,7 +639,7 @@ public partial class MainWindow : Window
             Process.Start(new ProcessStartInfo
             {
                 FileName = "scrcpy",
-                Arguments = $"--new-display=720x1440/280 --no-vd-system-decorations --turn-screen-off --window-width=410 --window-height=820 --start-app={pkg}",
+                Arguments = $"--new-display=720x1440/280 --no-vd-system-decorations --turn-screen-off --no-audio --window-width=410 --window-height=820 --start-app={pkg}",
                 UseShellExecute = false,
                 CreateNoWindow = true,
             });
