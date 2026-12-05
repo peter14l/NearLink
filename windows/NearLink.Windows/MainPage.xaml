@@ -277,7 +277,7 @@
                 BorderThickness="1"
                 CornerRadius="10">
                 <StackPanel Spacing="6">
-                    <Grid>
+                    <Grid x:Name="PinRow">
                         <TextBlock
                             VerticalAlignment="Center"
                             FontSize="12"

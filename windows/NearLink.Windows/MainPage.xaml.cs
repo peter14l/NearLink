@@ -93,6 +93,7 @@ public sealed partial class MainPage : Page
             ? (status.IsConnected ? "Android Phone" : "Waiting for phone...")
             : status.DeviceName;
         ConnectionBadgeText.Text = status.IsConnected ? "Connected" : "Disconnected";
+        PinRow.Visibility = status.IsConnected ? Visibility.Collapsed : Visibility.Visible;
         StatusDot.Fill = new SolidColorBrush(
             status.IsConnected ? Color.FromArgb(255, 34, 197, 94) : Color.FromArgb(255, 245, 158, 11)
         );
