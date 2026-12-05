@@ -304,7 +304,11 @@ class NearLinkService : Service() {
                 if (!resp.optBoolean("accepted", false)) {
                     sock.close()
                     if (authToken != null) {
-                        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().remove(KEY_AUTH_TOKEN).apply()
+                        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                            .remove(KEY_AUTH_TOKEN)
+                            .remove(KEY_PC_NAME)
+                            .apply()
+                        pairedPcName = null
                     }
                     updateStatus(if (pin != null) "Pairing rejected (wrong PIN)" else "Re-pairing required", false)
                     return@execute
