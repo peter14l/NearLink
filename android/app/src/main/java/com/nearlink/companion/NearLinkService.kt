@@ -3,6 +3,7 @@ package com.nearlink.companion
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.app.WallpaperManager
 import android.content.ClipData
@@ -32,6 +33,7 @@ import android.os.Looper
 import android.provider.CallLog
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.provider.Telephony
 import android.telecom.TelecomManager
 import android.telephony.PhoneStateListener
@@ -424,7 +426,30 @@ class NearLinkService : Service() {
         val intent = Intent(this, ScreenMirrorActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        startActivity(intent)
+        if (Settings.canDrawOverlays(this)) {
+            startActivity(intent)
+        } else {
+            // Android 10+ blocks background Activity launches without Appear on Top:
+            // also post a tap-to-start notification as fallback.
+            try {
+                startActivity(intent)
+            } catch (_: Exception) {
+            }
+            val pi = PendingIntent.getActivity(
+                this, 5002, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val notif = NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+                .setContentTitle("NearLink Screen Stream")
+                .setContentText("Tap to allow screen streaming to your PC")
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .build()
+            nm.notify(1002, notif)
+        }
     }
 
     private fun beginMediaProjection(resultCode: Int, data: Intent) {

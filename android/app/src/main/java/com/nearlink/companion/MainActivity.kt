@@ -140,6 +140,7 @@ private fun NearLinkScreen() {
     var mediaSmsPhoneAccess by remember { mutableStateOf(hasFeaturePermissions(context)) }
     var batteryUnrestricted by remember { mutableStateOf(isBatteryUnrestricted(context)) }
     var touchAccess by remember { mutableStateOf(NearLinkAccessibilityService.instance != null) }
+    var overlayAccess by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var transferName by remember { mutableStateOf(NearLinkService.transferFileName) }
     var transferDir by remember { mutableStateOf(NearLinkService.transferDirection) }
     var transferProg by remember { mutableStateOf(NearLinkService.transferProgress) }
@@ -177,6 +178,7 @@ private fun NearLinkScreen() {
             transferProg = NearLinkService.transferProgress
             batteryUnrestricted = isBatteryUnrestricted(context)
             touchAccess = NearLinkAccessibilityService.instance != null
+            overlayAccess = Settings.canDrawOverlays(context)
         }
         onDispose {
             NearLinkService.onStateChanged = null
@@ -471,6 +473,45 @@ private fun NearLinkScreen() {
                     granted = touchAccess,
                     onClick = {
                         context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    }
+                )
+                if (!touchAccess) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Android 13+ note: If 'NearLink Touch Control' in Accessibility -> Installed apps is greyed out or unresponsive, open App Info -> ⋮ (top-right) -> Allow restricted settings, then enable it.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                    data = Uri.parse("package:${context.packageName}")
+                                }
+                                context.startActivity(intent)
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                        ) {
+                            Text("Open NearLink App Info")
+                        }
+                    }
+                }
+                PermissionRow(
+                    title = "Appear on Top (App Launch)",
+                    subtitle = "Allow opening apps & stream prompt from background",
+                    granted = overlayAccess,
+                    onClick = {
+                        val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
+                            data = Uri.parse("package:${context.packageName}")
+                        }
+                        context.startActivity(intent)
                     }
                 )
                 PermissionRow(
