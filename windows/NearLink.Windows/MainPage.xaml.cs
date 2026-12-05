@@ -82,10 +82,12 @@ public sealed partial class MainPage : Page
         try
         {
             AppNotificationManager.Default.NotificationInvoked += OnNativeNotificationInvoked;
-            AppNotificationManager.Default.Register();
+            string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
+            AppNotificationManager.Default.Register("NearLink", new Uri(iconPath));
         }
-        catch
+        catch (Exception ex)
         {
+            StatusLogText.Text = $"Toast register error: {ex.Message}";
         }
 
         _server.Start();
@@ -186,10 +188,17 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private static void ShowNativeToast(NotificationItem item)
+    private void ShowNativeToast(NotificationItem item)
     {
         try
         {
+            var setting = AppNotificationManager.Default.Setting;
+            if (setting != AppNotificationSetting.Enabled)
+            {
+                StatusLogText.Text = $"Windows notifications disabled ({setting}) — enable in Windows Settings";
+                return;
+            }
+
             var builder = new AppNotificationBuilder()
                 .AddText(item.AppName)
                 .AddText(string.IsNullOrWhiteSpace(item.Title) ? item.Text : $"{item.Title}: {item.Text}")
@@ -211,8 +220,9 @@ public sealed partial class MainPage : Page
 
             AppNotificationManager.Default.Show(builder.BuildNotification());
         }
-        catch
+        catch (Exception ex)
         {
+            StatusLogText.Text = $"Toast error: {ex.Message}";
         }
     }
 
