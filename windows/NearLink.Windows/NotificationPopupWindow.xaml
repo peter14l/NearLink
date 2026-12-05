@@ -10,10 +10,10 @@
 
     <Border
         Padding="14"
-        Background="#D9161A22"
-        BorderBrush="#334F8CFF"
+        Background="#F2161A22"
+        BorderBrush="#2A3140"
         BorderThickness="1"
-        CornerRadius="12"
+        CornerRadius="0"
         RequestedTheme="Dark">
         <StackPanel Spacing="8">
             <Grid ColumnSpacing="10">

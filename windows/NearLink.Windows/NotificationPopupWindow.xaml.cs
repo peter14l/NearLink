@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using NearLink_Windows.Models;
@@ -50,12 +51,26 @@ public sealed partial class NotificationPopupWindow : Window
         }
         AppWindow.IsShownInSwitchers = false;
 
+        nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        int darkMode = 1;
+        int cornerPref = 2; // DWMWCP_ROUND
+        uint noBorder = 0xFFFFFFFE; // DWMWA_COLOR_NONE
+        DwmSetWindowAttribute(hwnd, 20, ref darkMode, sizeof(int));
+        DwmSetWindowAttribute(hwnd, 33, ref cornerPref, sizeof(int));
+        DwmSetWindowAttribute(hwnd, 34, ref noBorder, sizeof(uint));
+
         int width = 370;
         var workArea = DisplayArea.Primary.WorkArea;
         int x = workArea.X + workArea.Width - width - 16;
         int y = workArea.Y + workArea.Height - height - 16;
         AppWindow.MoveAndResize(new RectInt32(x, y, width, height));
     }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(nint hwnd, int attr, ref int attrValue, int attrSize);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(nint hwnd, int attr, ref uint attrValue, int attrSize);
 
     private async Task StartAutoCloseAsync(CancellationToken ct)
     {
