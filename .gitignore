@@ -1,0 +1,7 @@
+**/bin/
+**/obj/
+**/.gradle/
+**/build/
+android/local.properties
+android/release.keystore
+*.log

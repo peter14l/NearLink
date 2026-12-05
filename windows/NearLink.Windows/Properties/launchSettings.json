@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "NearLink.Windows (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "NearLink.Windows (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}

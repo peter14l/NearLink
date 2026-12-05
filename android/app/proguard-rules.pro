@@ -1,0 +1,3 @@
+-keep class com.nearlink.companion.NearLinkService { *; }
+-keep class com.nearlink.companion.NearLinkNotificationListener { *; }
+-keep class com.nearlink.companion.MainActivity { *; }

@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Window
+    x:Class="NearLink_Windows.NotificationPopupWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="NearLink Notification">
+    <Window.SystemBackdrop>
+        <DesktopAcrylicBackdrop />
+    </Window.SystemBackdrop>
+
+    <Border
+        Padding="14"
+        Background="#D9161A22"
+        BorderBrush="#334F8CFF"
+        BorderThickness="1"
+        CornerRadius="12"
+        RequestedTheme="Dark">
+        <StackPanel Spacing="8">
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Border
+                    Width="32"
+                    Height="32"
+                    Background="#4F8CFF"
+                    CornerRadius="8">
+                    <Grid>
+                        <TextBlock
+                            x:Name="AppInitialText"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            FontWeight="Bold"
+                            Foreground="White"
+                            Text="?" />
+                        <Image
+                            x:Name="AppIconImg"
+                            Width="32"
+                            Height="32"
+                            Stretch="UniformToFill" />
+                    </Grid>
+                </Border>
+
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                    <TextBlock
+                        x:Name="AppNameText"
+                        FontSize="12"
+                        Foreground="#9CA3AF"
+                        Text="App" />
+                    <TextBlock
+                        x:Name="TitleText"
+                        FontSize="14"
+                        FontWeight="SemiBold"
+                        Foreground="#F3F4F6"
+                        Text="Title"
+                        TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+
+                <Button
+                    Grid.Column="2"
+                    Padding="6"
+                    VerticalAlignment="Top"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Click="OnCloseClicked"
+                    ToolTipService.ToolTip="Dismiss">
+                    <FontIcon FontSize="11" Glyph="&#xE711;" />
+                </Button>
+            </Grid>
+
+            <TextBlock
+                x:Name="BodyText"
+                MaxLines="2"
+                Foreground="#D1D5DB"
+                Text="Message"
+                TextTrimming="CharacterEllipsis"
+                TextWrapping="Wrap" />
+
+            <Grid x:Name="ReplyRow" ColumnSpacing="6" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox
+                    x:Name="ReplyBox"
+                    Grid.Column="0"
+                    CornerRadius="8"
+                    GotFocus="OnReplyFocused"
+                    PlaceholderText="Quick reply..." />
+                <Button
+                    Grid.Column="1"
+                    Click="OnSendReplyClicked"
+                    Content="Send"
+                    CornerRadius="8"
+                    Style="{StaticResource AccentButtonStyle}" />
+            </Grid>
+        </StackPanel>
+    </Border>
+</Window>

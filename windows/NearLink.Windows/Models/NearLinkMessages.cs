@@ -1,0 +1,309 @@
+using System.Buffers.Binary;
+using System.ComponentModel;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.UI.Xaml.Media.Imaging;
+
+namespace NearLink_Windows.Models;
+
+public static class NearLinkPorts
+{
+    public const int DiscoveryUdpPort = 49152;
+    public const int ControlTcpPort = 49153;
+}
+
+public sealed class DeviceStatusModel
+{
+    public string DeviceName { get; set; } = "Not connected";
+    public int BatteryPercent { get; set; }
+    public bool IsCharging { get; set; }
+    public string RingerMode { get; set; } = "normal";
+    public bool DndEnabled { get; set; }
+    public bool IsConnected { get; set; }
+}
+
+public sealed class NotificationItem
+{
+    public string Id { get; set; } = string.Empty;
+    public string PackageName { get; set; } = string.Empty;
+    public string AppName { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public string Text { get; set; } = string.Empty;
+    public long Timestamp { get; set; }
+    public bool CanReply { get; set; }
+    public string? AppIconBase64 { get; set; }
+
+    [JsonIgnore]
+    public BitmapImage? AppIconImage { get; set; }
+
+    public string TimeLabel =>
+        Timestamp > 0
+            ? DateTimeOffset.FromUnixTimeMilliseconds(Timestamp).LocalDateTime.ToString("HH:mm")
+            : DateTime.Now.ToString("HH:mm");
+
+    public string AppInitial =>
+        string.IsNullOrWhiteSpace(AppName) ? "?" : AppName.Trim()[..1].ToUpperInvariant();
+}
+
+public sealed class PhotoItem : INotifyPropertyChanged
+{
+    private double _tileWidth = 168;
+    private double _thumbHeight = 120;
+
+    public string Id { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public long Timestamp { get; set; }
+    public string ThumbnailBase64 { get; set; } = string.Empty;
+
+    [JsonIgnore]
+    public BitmapImage? ThumbnailImage { get; set; }
+
+    [JsonIgnore]
+    public double TileWidth
+    {
+        get => _tileWidth;
+        set { _tileWidth = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TileWidth))); }
+    }
+
+    [JsonIgnore]
+    public double ThumbHeight
+    {
+        get => _thumbHeight;
+        set { _thumbHeight = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ThumbHeight))); }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+public sealed class FileTransferItem
+{
+    public string FileName { get; set; } = string.Empty;
+    public string Direction { get; set; } = "Received";
+    public string SizeLabel { get; set; } = string.Empty;
+    public string SavedPath { get; set; } = string.Empty;
+    public string TimeLabel { get; set; } = DateTime.Now.ToString("HH:mm:ss");
+}
+
+public sealed class SmsMessageItem
+{
+    public string Address { get; set; } = string.Empty;
+    public string Body { get; set; } = string.Empty;
+    public long Timestamp { get; set; }
+    public bool IsIncoming { get; set; } = true;
+
+    public string TimeLabel =>
+        Timestamp > 0
+            ? DateTimeOffset.FromUnixTimeMilliseconds(Timestamp).LocalDateTime.ToString("MMM d, HH:mm")
+            : DateTime.Now.ToString("HH:mm");
+}
+
+public sealed class CallEventModel
+{
+    public string State { get; set; } = "idle";
+    public string Number { get; set; } = string.Empty;
+    public string CallerName { get; set; } = string.Empty;
+    public long Timestamp { get; set; }
+    public string TimeLabel =>
+        Timestamp > 0
+            ? DateTimeOffset.FromUnixTimeMilliseconds(Timestamp).LocalDateTime.ToString("MMM d, HH:mm")
+            : DateTime.Now.ToString("HH:mm");
+
+    public string DisplayCaller =>
+        string.IsNullOrWhiteSpace(CallerName) ? (string.IsNullOrWhiteSpace(Number) ? "Unknown" : Number) : $"{CallerName} ({Number})";
+}
+
+public sealed class AndroidAppItem
+{
+    public string PackageName { get; set; } = string.Empty;
+    public string Label { get; set; } = string.Empty;
+    public string? IconBase64 { get; set; }
+
+    [JsonIgnore]
+    public BitmapImage? IconImage { get; set; }
+
+    public string Initial => string.IsNullOrWhiteSpace(Label) ? "?" : Label.Trim()[..1].ToUpperInvariant();
+}
+
+public sealed class WireMessage
+{
+    [JsonPropertyName("type")]
+    public string Type { get; set; } = string.Empty;
+
+    [JsonPropertyName("deviceId")]
+    public string? DeviceId { get; set; }
+
+    [JsonPropertyName("deviceName")]
+    public string? DeviceName { get; set; }
+
+    [JsonPropertyName("platform")]
+    public string? Platform { get; set; }
+
+    [JsonPropertyName("tcpPort")]
+    public int? TcpPort { get; set; }
+
+    [JsonPropertyName("pin")]
+    public string? Pin { get; set; }
+
+    [JsonPropertyName("accepted")]
+    public bool? Accepted { get; set; }
+
+    [JsonPropertyName("authToken")]
+    public string? AuthToken { get; set; }
+
+    [JsonPropertyName("batteryPercent")]
+    public int? BatteryPercent { get; set; }
+
+    [JsonPropertyName("isCharging")]
+    public bool? IsCharging { get; set; }
+
+    [JsonPropertyName("ringerMode")]
+    public string? RingerMode { get; set; }
+
+    [JsonPropertyName("dndEnabled")]
+    public bool? DndEnabled { get; set; }
+
+    [JsonPropertyName("id")]
+    public string? Id { get; set; }
+
+    [JsonPropertyName("packageName")]
+    public string? PackageName { get; set; }
+
+    [JsonPropertyName("appName")]
+    public string? AppName { get; set; }
+
+    [JsonPropertyName("title")]
+    public string? Title { get; set; }
+
+    [JsonPropertyName("text")]
+    public string? Text { get; set; }
+
+    [JsonPropertyName("timestamp")]
+    public long? Timestamp { get; set; }
+
+    [JsonPropertyName("canReply")]
+    public bool? CanReply { get; set; }
+
+    [JsonPropertyName("replyText")]
+    public string? ReplyText { get; set; }
+
+    [JsonPropertyName("appIconBase64")]
+    public string? AppIconBase64 { get; set; }
+
+    [JsonPropertyName("action")]
+    public string? Action { get; set; }
+
+    [JsonPropertyName("fileName")]
+    public string? FileName { get; set; }
+
+    [JsonPropertyName("mimeType")]
+    public string? MimeType { get; set; }
+
+    [JsonPropertyName("base64Data")]
+    public string? Base64Data { get; set; }
+
+    [JsonPropertyName("limit")]
+    public int? Limit { get; set; }
+
+    [JsonPropertyName("photos")]
+    public List<PhotoItem>? Photos { get; set; }
+
+    [JsonPropertyName("address")]
+    public string? Address { get; set; }
+
+    [JsonPropertyName("body")]
+    public string? Body { get; set; }
+
+    [JsonPropertyName("threads")]
+    public List<SmsMessageItem>? Threads { get; set; }
+
+    [JsonPropertyName("state")]
+    public string? State { get; set; }
+
+    [JsonPropertyName("number")]
+    public string? Number { get; set; }
+
+    [JsonPropertyName("callerName")]
+    public string? CallerName { get; set; }
+
+    [JsonPropertyName("calls")]
+    public List<CallEventModel>? Calls { get; set; }
+
+    [JsonPropertyName("apps")]
+    public List<AndroidAppItem>? Apps { get; set; }
+}
+
+public static class WireFraming
+{
+    private const int MaxFrameBytes = 64 * 1024 * 1024;
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        PropertyNameCaseInsensitive = true,
+    };
+
+    public static async Task WriteMessageAsync(Stream stream, WireMessage message, CancellationToken ct)
+    {
+        byte[] json = JsonSerializer.SerializeToUtf8Bytes(message, JsonOptions);
+        byte[] header = new byte[4];
+        BinaryPrimitives.WriteUInt32BigEndian(header, (uint)json.Length);
+        await stream.WriteAsync(header, ct);
+        await stream.WriteAsync(json, ct);
+        await stream.FlushAsync(ct);
+    }
+
+    public static async Task<WireMessage?> ReadMessageAsync(Stream stream, CancellationToken ct)
+    {
+        byte[] header = new byte[4];
+        int read = await ReadExactAsync(stream, header, ct);
+        if (read == 0)
+        {
+            return null;
+        }
+
+        uint length = BinaryPrimitives.ReadUInt32BigEndian(header);
+        if (length == 0 || length > MaxFrameBytes)
+        {
+            throw new InvalidDataException($"Invalid frame length: {length}");
+        }
+
+        byte[] payload = new byte[length];
+        await ReadExactAsync(stream, payload, ct);
+        return JsonSerializer.Deserialize<WireMessage>(payload, JsonOptions);
+    }
+
+    private static async Task<int> ReadExactAsync(Stream stream, byte[] buffer, CancellationToken ct)
+    {
+        int total = 0;
+        while (total < buffer.Length)
+        {
+            int n = await stream.ReadAsync(buffer.AsMemory(total, buffer.Length - total), ct);
+            if (n == 0)
+            {
+                if (total == 0)
+                {
+                    return 0;
+                }
+                throw new EndOfStreamException("Unexpected EOF while reading NearLink frame.");
+            }
+            total += n;
+        }
+        return total;
+    }
+
+    public static string SerializeDiscovery(WireMessage msg) =>
+        Encoding.UTF8.GetString(JsonSerializer.SerializeToUtf8Bytes(msg, JsonOptions));
+
+    public static WireMessage? DeserializeDiscovery(byte[] data)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<WireMessage>(data, JsonOptions);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+}

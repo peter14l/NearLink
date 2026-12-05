@@ -1,0 +1,116 @@
+name: Build & Release NearLink
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux-x64:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+
+      - name: Publish Linux x64 (Arch Linux / Wayland / X11)
+        run: |
+          dotnet publish desktop/NearLink.Avalonia/NearLink.Avalonia.csproj \
+            -c Release \
+            -r linux-x64 \
+            --self-contained true \
+            -p:PublishSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true \
+            -o out/linux-x64
+          tar -czf NearLink-linux-x64.tar.gz -C out/linux-x64 .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NearLink-linux-x64
+          path: NearLink-linux-x64.tar.gz
+
+  build-win-x64:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Publish Windows x64 (WinUI 3)
+        run: |
+          dotnet publish windows/NearLink.Windows/NearLink.Windows.csproj `
+            -c Release `
+            -p:Platform=x64 `
+            -r win-x64 `
+            -o out/win-x64
+          Compress-Archive -Path out/win-x64/* -DestinationPath NearLink-win-x64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NearLink-win-x64
+          path: NearLink-win-x64.zip
+
+  build-android-arm64:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+
+      - name: Prepare release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > android/release.keystore
+          else
+            keytool -genkeypair -v -keystore android/release.keystore \
+              -alias nearlink -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass nearlink123 -keypass nearlink123 \
+              -dname "CN=NearLink, OU=CI, O=NearLink, L=Local, S=Local, C=US"
+          fi
+
+      - name: Build signed arm64-v8a release APK
+        run: |
+          gradle -p android assembleRelease --no-daemon
+          cp android/app/build/outputs/apk/release/app-release.apk NearLink-android-arm64.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NearLink-android-arm64
+          path: NearLink-android-arm64.apk
+
+  release:
+    needs: [build-linux-x64, build-win-x64, build-android-arm64]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name == 'main' && format('v0.1.0-{0}', github.run_number) || github.ref_name }}
+          name: NearLink ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            artifacts/NearLink-linux-x64.tar.gz
+            artifacts/NearLink-win-x64.zip
+            artifacts/NearLink-android-arm64.apk

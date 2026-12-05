@@ -1,0 +1,399 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:models="using:NearLink.Avalonia.Models"
+        x:Class="NearLink.Avalonia.MainWindow"
+        Title="NearLink"
+        Width="1120"
+        Height="720"
+        MinWidth="860"
+        MinHeight="560"
+        Background="#0E1116"
+        TransparencyLevelHint="Mica,AcrylicBlur,Blur"
+        ExtendClientAreaToDecorationsHint="True">
+
+    <Grid ColumnDefinitions="310,*">
+        <!-- Left Companion Pane -->
+        <Border Grid.Column="0"
+                Background="#141820"
+                BorderBrush="#232936"
+                BorderThickness="0,0,1,0"
+                Padding="14,36,14,14">
+            <Grid RowDefinitions="Auto,*,Auto">
+                <!-- Phone Hero Card with Blurred Wallpaper -->
+                <Border Grid.Row="0"
+                        Margin="0,0,0,12"
+                        Background="#1B202B"
+                        BorderBrush="#2A3140"
+                        BorderThickness="1"
+                        CornerRadius="12"
+                        ClipToBounds="True">
+                    <Grid>
+                        <Image x:Name="PhoneWallpaperImage" Opacity="0.28" Stretch="UniformToFill" />
+                        <Border Background="#B8161A22" />
+                        <StackPanel Margin="14" Spacing="12">
+                            <Grid ColumnDefinitions="Auto,*,Auto">
+                                <Border Width="40" Height="40" Margin="0,0,10,0" CornerRadius="10" Background="#4F8CFF">
+                                    <TextBlock Text="PH" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock x:Name="DeviceNameText" Text="Waiting for phone..." FontWeight="SemiBold" Foreground="#F3F4F6" TextTrimming="CharacterEllipsis" />
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="#F59E0B" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="ConnectionBadgeText" Text="Disconnected" FontSize="12" Foreground="#9CA3AF" />
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <TextBlock x:Name="BatteryText" Grid.Column="2" Margin="8,0,0,0" Text="--" FontWeight="SemiBold" Foreground="#D1D5DB" VerticalAlignment="Center" />
+                            </Grid>
+
+                            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto">
+                                <Button x:Name="BtnRingerNormal" Grid.Row="0" Grid.Column="0" Margin="0,0,3,3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" CornerRadius="8" Content="Sound" Click="OnSetRingerNormal" />
+                                <Button x:Name="BtnRingerVibrate" Grid.Row="0" Grid.Column="1" Margin="3,0,0,3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" CornerRadius="8" Content="Vibrate" Click="OnSetRingerVibrate" />
+                                <Button x:Name="BtnRingerSilent" Grid.Row="1" Grid.Column="0" Margin="0,3,3,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" CornerRadius="8" Content="Silent" Click="OnSetRingerSilent" />
+                                <ToggleButton x:Name="BtnDnd" Grid.Row="1" Grid.Column="1" Margin="3,3,0,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" CornerRadius="8" Content="DND" Click="OnDndClicked" />
+                            </Grid>
+
+                            <Border Background="#99131720" CornerRadius="8" Padding="6">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <Button Content="Prev" FontSize="11" Padding="7,4" Click="OnMediaPrev" />
+                                        <Button Content="Play" FontSize="11" Padding="7,4" Click="OnMediaPlayPause" />
+                                        <Button Content="Next" FontSize="11" Padding="7,4" Click="OnMediaNext" />
+                                        <Button Content="V-" FontSize="11" Padding="7,4" Click="OnVolDown" />
+                                        <Button Content="V+" FontSize="11" Padding="7,4" Click="OnVolUp" />
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Content="Clip" FontSize="11" Padding="8,4" ToolTip.Tip="Send Clipboard to Phone" Click="OnSendClipboard" />
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Navigation Tabs -->
+                <ListBox x:Name="NavList" Grid.Row="1" Background="Transparent" SelectedIndex="0" SelectionChanged="OnNavSelectionChanged">
+                    <ListBox.Styles>
+                        <Style Selector="ListBoxItem">
+                            <Setter Property="CornerRadius" Value="8" />
+                            <Setter Property="Padding" Value="12,10" />
+                            <Setter Property="Margin" Value="0,2" />
+                        </Style>
+                    </ListBox.Styles>
+                    <ListBoxItem Tag="notifications" Content="Notifications" />
+                    <ListBoxItem Tag="messages" Content="Messages (SMS)" />
+                    <ListBoxItem Tag="calls" Content="Calls" />
+                    <ListBoxItem Tag="photos" Content="Photos" />
+                    <ListBoxItem Tag="files" Content="Files" />
+                    <ListBoxItem Tag="apps" Content="Android Apps" />
+                </ListBox>
+
+                <!-- Footer: PIN & LAN Info -->
+                <Border Grid.Row="2" Margin="0,12,0,0" Background="#1B202B" BorderBrush="#2A3140" BorderThickness="1" CornerRadius="10" Padding="12">
+                    <StackPanel Spacing="4">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Text="Pairing PIN" FontSize="12" Foreground="#9CA3AF" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                <TextBlock x:Name="PinText" Text="------" FontWeight="Bold" Foreground="#F3F4F6" VerticalAlignment="Center" />
+                                <Button Content="Copy" FontSize="11" Padding="6,2" Click="OnCopyPin" />
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock x:Name="EndpointInfoText" Text="LAN: ..." FontSize="11" Foreground="#6B7280" />
+                        <TextBlock x:Name="StatusLogText" Text="Starting NearLink..." FontSize="11" Foreground="#9CA3AF" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- Right Content Area -->
+        <Grid Grid.Column="1" Margin="24,36,24,20">
+            <!-- 1. Notifications View -->
+            <Grid x:Name="NotificationsView" RowDefinitions="Auto,*">
+                <Grid Grid.Row="0" Margin="0,0,0,16" ColumnDefinitions="*,220,Auto">
+                    <StackPanel Spacing="2">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Text="Notifications" FontSize="22" FontWeight="Bold" Foreground="#F3F4F6" />
+                            <Border Background="#1E2430" CornerRadius="10" Padding="8,2" VerticalAlignment="Center">
+                                <TextBlock x:Name="NotifCountText" Text="0" FontSize="12" FontWeight="SemiBold" Foreground="#D1D5DB" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Text="In-memory live feed — zero disk write spam" FontSize="12" Foreground="#9CA3AF" />
+                    </StackPanel>
+
+                    <TextBox x:Name="SearchBox" Grid.Column="1" Margin="12,0" Watermark="Filter notifications..." VerticalAlignment="Center" TextChanged="OnSearchChanged" />
+                    <Button Grid.Column="2" Content="Clear All" VerticalAlignment="Center" CornerRadius="8" Click="OnClearAllNotifications" />
+                </Grid>
+
+                <StackPanel x:Name="EmptyStatePanel" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
+                    <TextBlock Text="You're all caught up" FontSize="18" FontWeight="SemiBold" Foreground="#F3F4F6" HorizontalAlignment="Center" />
+                    <TextBlock Text="Notifications from your Android phone will appear here in real time." Foreground="#9CA3AF" HorizontalAlignment="Center" />
+                </StackPanel>
+
+                <ListBox x:Name="NotificationsList" Grid.Row="1" Background="Transparent" IsVisible="False">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="models:NotificationItem">
+                            <Border Background="#161A22" BorderBrush="#2A3140" BorderThickness="1" CornerRadius="12" Padding="14" Margin="0,4">
+                                <StackPanel Spacing="8">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <Border Width="32" Height="32" Margin="0,0,12,0" CornerRadius="8" Background="#4F8CFF" ClipToBounds="True">
+                                            <Grid>
+                                                <TextBlock Text="{Binding AppInitial}" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                <Image Width="32" Height="32" Source="{Binding AppIconBitmap}" Stretch="UniformToFill" />
+                                            </Grid>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Spacing="1">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Text="{Binding AppName}" FontWeight="SemiBold" FontSize="13" Foreground="#F3F4F6" />
+                                                <TextBlock Text="{Binding TimeLabel}" FontSize="12" Foreground="#9CA3AF" />
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" Foreground="#F3F4F6" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <Button Grid.Column="2" Margin="8,0,0,0" Content="Dismiss" Tag="{Binding Id}" VerticalAlignment="Top" Click="OnDismissNotification" />
+                                    </Grid>
+
+                                    <TextBlock Text="{Binding Text}" Margin="44,0,0,0" Foreground="#9CA3AF" TextWrapping="Wrap" />
+
+                                    <Grid Margin="44,2,0,0" ColumnDefinitions="*,Auto" IsVisible="{Binding CanReply}">
+                                        <TextBox Grid.Column="0" Margin="0,0,8,0" Watermark="Send a quick reply..." CornerRadius="8" />
+                                        <Button Grid.Column="1" Content="Reply" Tag="{Binding Id}" CornerRadius="8" Background="#4F8CFF" Foreground="White" Click="OnReplyNotification" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Grid>
+
+            <!-- 2. Messages (SMS) View -->
+            <Grid x:Name="MessagesView" RowDefinitions="Auto,*,Auto" IsVisible="False">
+                <Grid Grid.Row="0" Margin="0,0,0,16" ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="Messages (SMS)" FontSize="22" FontWeight="Bold" Foreground="#F3F4F6" />
+                        <TextBlock Text="Click any message to reply" FontSize="12" Foreground="#9CA3AF" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Content="Refresh SMS" CornerRadius="8" Click="OnRefreshSms" />
+                </Grid>
+
+                <ListBox x:Name="SmsList" Grid.Row="1" Background="Transparent" SelectionChanged="OnSmsSelected">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="models:SmsMessageItem">
+                            <Border Background="#161A22" BorderBrush="#2A3140" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,3">
+                                <StackPanel Spacing="4">
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <TextBlock Text="{Binding Address}" FontWeight="SemiBold" Foreground="#F3F4F6" />
+                                        <TextBlock Grid.Column="1" Text="{Binding TimeLabel}" FontSize="12" Foreground="#9CA3AF" />
+                                    </Grid>
+                                    <TextBlock Text="{Binding Body}" Foreground="#D1D5DB" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+
+                <Border Grid.Row="2" Margin="0,12,0,0" Background="#161A22" BorderBrush="#2A3140" BorderThickness="1" CornerRadius="12" Padding="12">
+                    <Grid ColumnDefinitions="180,*,Auto">
+                        <TextBox x:Name="SmsToBox" Grid.Column="0" Margin="0,0,8,0" Watermark="Phone number..." />
+                        <TextBox x:Name="SmsBodyBox" Grid.Column="1" Margin="0,0,8,0" Watermark="Type an SMS message..." />
+                        <Button Grid.Column="2" Content="Send SMS" Background="#4F8CFF" Foreground="White" CornerRadius="8" Click="OnSendSms" />
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- 3. Calls View (Recent Calls + Dialpad) -->
+            <Grid x:Name="CallsView" RowDefinitions="Auto,*" IsVisible="False">
+                <Grid Grid.Row="0" Margin="0,0,0,16" ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="Calls" FontSize="22" FontWeight="Bold" Foreground="#F3F4F6" />
+                        <TextBlock Text="Recent calls and dialpad" FontSize="12" Foreground="#9CA3AF" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Content="Refresh Calls" CornerRadius="8" Click="OnRefreshCallLog" />
+                </Grid>
+
+                <Grid Grid.Row="1" ColumnDefinitions="*,290">
+                    <ListBox x:Name="CallHistoryList" Grid.Column="0" Margin="0,0,16,0" Background="Transparent">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="models:CallEventModel">
+                                <Border Background="#161A22" BorderBrush="#2A3140" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,3">
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <StackPanel Spacing="2">
+                                            <TextBlock Text="{Binding DisplayCaller}" FontWeight="SemiBold" Foreground="#F3F4F6" />
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Text="{Binding State}" FontSize="12" Foreground="#9CA3AF" />
+                                                <TextBlock Text="{Binding TimeLabel}" FontSize="12" Foreground="#6B7280" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                        <Button Grid.Column="1" Content="Call" Tag="{Binding Number}" CornerRadius="8" VerticalAlignment="Center" Click="OnQuickCallNumber" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
+                    <StackPanel Grid.Column="1" Spacing="12">
+                        <Border x:Name="ActiveCallBanner" IsVisible="False" Background="#1F2937" BorderBrush="#4F8CFF" BorderThickness="1" CornerRadius="12" Padding="14">
+                            <StackPanel Spacing="8">
+                                <TextBlock x:Name="ActiveCallStateText" Text="Incoming Call" FontSize="12" Foreground="#93C5FD" />
+                                <TextBlock x:Name="ActiveCallCallerText" Text="Unknown" FontSize="16" FontWeight="Bold" Foreground="#F3F4F6" TextWrapping="Wrap" />
+                                <Grid ColumnDefinitions="*,*">
+                                    <Button Grid.Column="0" Margin="0,0,4,0" HorizontalAlignment="Stretch" Content="Answer" Background="#22C55E" Foreground="White" Click="OnAnswerCall" />
+                                    <Button Grid.Column="1" Margin="4,0,0,0" HorizontalAlignment="Stretch" Content="Decline" Background="#EF4444" Foreground="White" Click="OnEndCall" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="#161A22" BorderBrush="#2A3140" BorderThickness="1" CornerRadius="12" Padding="16">
+                            <StackPanel Spacing="10">
+                                <TextBox x:Name="DialNumberBox" FontSize="16" Watermark="Enter number..." />
+                                <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto,Auto">
+                                    <Button Grid.Row="0" Grid.Column="0" Margin="2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Height="38" Content="1" Tag="1" Click="OnDialPadDigit" />
+                                    <Button Grid.Row="0" Grid.Column="1" Margin="2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Height="38" Content="2" Tag="2" Click="OnDialPadDigit" />
+                                    <Button Grid.Row="0" Grid.Column="2" Margin="2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Height="38" Content="3" Tag="3" Click="OnDialPadDigit" />
+                                    <Button Grid.Row="1" Grid.Column="0" Margin="2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Height="38" Content="4" Tag="4" Click="OnDialPadDigit" />
+                                    <Button Grid.Row="1" Grid.Column="1" Margin="2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Height="38" Content="5" Tag="5" Click="OnDialPadDigit" />
+                                    <Button Grid.Row="1" Grid.Column="2" Margin="2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Height="38" Content="6" Tag="6" Click="OnDialPadDigit" />
+                                    <Button Grid.Row="2" Grid.Column="0" Margin="2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Height="38" Content="7" Tag="7" Click="OnDialPadDigit" />
+                                    <Button Grid.Row="2" Grid.Column="1" Margin="2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Height="38" Content="8" Tag="8" Click="OnDialPadDigit" />
+                                    <Button Grid.Row="2" Grid.Column="2" Margin="2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Height="38" Content="9" Tag="9" Click="OnDialPadDigit" />
+                                    <Button Grid.Row="3" Grid.Column="0" Margin="2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Height="38" Content="*" Tag="*" Click="OnDialPadDigit" />
+                                    <Button Grid.Row="3" Grid.Column="1" Margin="2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Height="38" Content="0" Tag="0" Click="OnDialPadDigit" />
+                                    <Button Grid.Row="3" Grid.Column="2" Margin="2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Height="38" Content="#" Tag="#" Click="OnDialPadDigit" />
+                                </Grid>
+                                <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Height="38" Content="Call" Background="#4F8CFF" Foreground="White" CornerRadius="8" Click="OnDialCall" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+
+            <!-- 4. Photos View -->
+            <Grid x:Name="PhotosView" RowDefinitions="Auto,*" IsVisible="False">
+                <Grid Grid.Row="0" Margin="0,0,0,16" ColumnDefinitions="*,Auto,Auto,Auto">
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="Photos" FontSize="22" FontWeight="Bold" Foreground="#F3F4F6" />
+                        <TextBlock Text="Recent photos from your Android gallery" FontSize="12" Foreground="#9CA3AF" />
+                    </StackPanel>
+                    <ComboBox x:Name="PhotoSizeCombo" Grid.Column="1" Margin="0,0,8,0" SelectedIndex="1" SelectionChanged="OnPhotoSizeChanged">
+                        <ComboBoxItem Content="Small" Tag="110,82" />
+                        <ComboBoxItem Content="Medium" Tag="165,120" />
+                        <ComboBoxItem Content="Large" Tag="240,175" />
+                    </ComboBox>
+                    <ComboBox x:Name="PhotoLimitCombo" Grid.Column="2" Margin="0,0,8,0" SelectedIndex="1" SelectionChanged="OnPhotoLimitChanged">
+                        <ComboBoxItem Content="50 photos" Tag="50" />
+                        <ComboBoxItem Content="120 photos" Tag="120" />
+                        <ComboBoxItem Content="250 photos" Tag="250" />
+                    </ComboBox>
+                    <Button Grid.Column="3" Content="Refresh" CornerRadius="8" Click="OnRefreshPhotos" />
+                </Grid>
+
+                <ScrollViewer Grid.Row="1">
+                    <ItemsControl x:Name="PhotosGrid">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="models:PhotoItem">
+                                <Border Width="{Binding TileWidth}" Margin="0,0,12,12" Background="#161A22" BorderBrush="#2A3140" BorderThickness="1" CornerRadius="10" Padding="8">
+                                    <StackPanel Spacing="6">
+                                        <Image Source="{Binding ThumbnailBitmap}" Height="{Binding ThumbHeight}" Stretch="UniformToFill" />
+                                        <TextBlock Text="{Binding Name}" FontSize="11" Foreground="#D1D5DB" TextTrimming="CharacterEllipsis" />
+                                        <Button Content="Save Full" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" FontSize="11" Tag="{Binding Id}" Click="OnSavePhoto" />
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Grid>
+
+            <!-- 5. Files View -->
+            <Grid x:Name="FilesView" RowDefinitions="Auto,Auto,*" IsVisible="False">
+                <Grid Grid.Row="0" Margin="0,0,0,16" ColumnDefinitions="*,Auto,Auto">
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="File Sharing" FontSize="22" FontWeight="Bold" Foreground="#F3F4F6" />
+                        <TextBlock x:Name="DownloadsPathText" Text="Saved to ~/Downloads/NearLink" FontSize="12" Foreground="#9CA3AF" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Margin="0,0,8,0" Content="Open Folder" CornerRadius="8" Click="OnOpenDownloadsFolder" />
+                    <Button Grid.Column="2" Content="Send File to Phone" Background="#4F8CFF" Foreground="White" CornerRadius="8" Click="OnSendFile" />
+                </Grid>
+
+                <Border x:Name="TransferProgressCard" Grid.Row="1" Margin="0,0,0,12" IsVisible="False" Background="#161A22" BorderBrush="#4F8CFF" BorderThickness="1" CornerRadius="10" Padding="14">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <StackPanel Spacing="6">
+                            <TextBlock x:Name="TransferDirectionText" Text="Sending" FontSize="12" Foreground="#93C5FD" />
+                            <TextBlock x:Name="TransferFileNameText" Text="file.bin" FontWeight="SemiBold" Foreground="#F3F4F6" />
+                            <ProgressBar x:Name="TransferProgressBar" Minimum="0" Maximum="100" Value="0" Height="6" />
+                        </StackPanel>
+                        <TextBlock x:Name="TransferPercentText" Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center" FontWeight="Bold" Foreground="#F3F4F6" Text="0%" />
+                    </Grid>
+                </Border>
+
+                <ListBox x:Name="FilesList" Grid.Row="2" Background="Transparent">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="models:FileTransferItem">
+                            <Border Background="#161A22" BorderBrush="#2A3140" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,3">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Text="{Binding FileName}" FontWeight="SemiBold" Foreground="#F3F4F6" />
+                                        <TextBlock Text="{Binding SavedPath}" FontSize="11" Foreground="#9CA3AF" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" HorizontalAlignment="Right" Spacing="2">
+                                        <TextBlock Text="{Binding Direction}" FontSize="12" Foreground="#4F8CFF" HorizontalAlignment="Right" />
+                                        <TextBlock Text="{Binding SizeLabel}" FontSize="11" Foreground="#9CA3AF" HorizontalAlignment="Right" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Grid>
+
+            <!-- 6. Android Apps View (Grid) -->
+            <Grid x:Name="AppsView" RowDefinitions="Auto,*" IsVisible="False">
+                <Grid Grid.Row="0" Margin="0,0,0,16" ColumnDefinitions="*,200,Auto">
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="Android Apps" FontSize="22" FontWeight="Bold" Foreground="#F3F4F6" />
+                        <TextBlock Text="Stream individual Android apps via scrcpy (--new-display)" FontSize="12" Foreground="#9CA3AF" />
+                    </StackPanel>
+                    <TextBox x:Name="AppSearchBox" Grid.Column="1" Margin="10,0" Watermark="Search apps..." VerticalAlignment="Center" TextChanged="OnAppSearchChanged" />
+                    <Button Grid.Column="2" Content="Refresh Apps" CornerRadius="8" Click="OnRefreshApps" />
+                </Grid>
+
+                <ScrollViewer Grid.Row="1">
+                    <ItemsControl x:Name="AppsList">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="models:AndroidAppItem">
+                                <Button Width="148"
+                                        Height="124"
+                                        Margin="0,0,12,12"
+                                        Padding="12"
+                                        Background="#161A22"
+                                        BorderBrush="#2A3140"
+                                        BorderThickness="1"
+                                        CornerRadius="12"
+                                        Tag="{Binding PackageName}"
+                                        ToolTip.Tip="{Binding PackageName}"
+                                        Click="OnLaunchAndroidApp">
+                                    <StackPanel HorizontalAlignment="Center" Spacing="10">
+                                        <Border Width="46" Height="46" HorizontalAlignment="Center" CornerRadius="12" Background="#4F8CFF" ClipToBounds="True">
+                                            <Grid>
+                                                <TextBlock Text="{Binding Initial}" FontSize="18" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                <Image Width="46" Height="46" Source="{Binding IconBitmap}" Stretch="UniformToFill" />
+                                            </Grid>
+                                        </Border>
+                                        <TextBlock Text="{Binding Label}" MaxWidth="124" FontSize="12" FontWeight="SemiBold" Foreground="#F3F4F6" HorizontalAlignment="Center" TextAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>
