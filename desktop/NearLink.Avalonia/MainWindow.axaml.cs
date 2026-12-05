@@ -563,13 +563,78 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void OnEnableWirelessAdb(object? sender, RoutedEventArgs e)
+    {
+        await Task.Run(() =>
+        {
+            try
+            {
+                using var tcpip = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "adb",
+                    Arguments = "tcpip 5555",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                });
+                tcpip?.WaitForExit(4000);
+                if (!string.IsNullOrEmpty(_server.PeerIpAddress))
+                {
+                    using var conn = Process.Start(new ProcessStartInfo
+                    {
+                        FileName = "adb",
+                        Arguments = $"connect {_server.PeerIpAddress}:5555",
+                        UseShellExecute = false,
+                        CreateNoWindow = true,
+                    });
+                    conn?.WaitForExit(4000);
+                }
+            }
+            catch
+            {
+            }
+        });
+        StatusLogText.Text = string.IsNullOrEmpty(_server.PeerIpAddress)
+            ? "Enabled ADB TCP/IP (5555)"
+            : $"Wireless ADB ready ({_server.PeerIpAddress}:5555)";
+    }
+
     private async void OnLaunchAndroidApp(object? sender, RoutedEventArgs e)
     {
         if (sender is not Button btn || btn.Tag is not string pkg) return;
-        string label = _allApps.FirstOrDefault(a => a.PackageName == pkg)?.Label ?? pkg;
-        var win = new ScreenStreamWindow(_server, $"NearLink — {label}");
-        win.Show();
-        await _server.StartScreenStreamAsync(pkg);
-        StatusLogText.Text = $"Streaming {label} over Wi-Fi...";
+        if (!string.IsNullOrEmpty(_server.PeerIpAddress))
+        {
+            await Task.Run(() =>
+            {
+                try
+                {
+                    using var conn = Process.Start(new ProcessStartInfo
+                    {
+                        FileName = "adb",
+                        Arguments = $"connect {_server.PeerIpAddress}:5555",
+                        UseShellExecute = false,
+                        CreateNoWindow = true,
+                    });
+                    conn?.WaitForExit(2500);
+                }
+                catch
+                {
+                }
+            });
+        }
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "scrcpy",
+                Arguments = $"--new-display=720x1440/280 --no-vd-system-decorations --turn-screen-off --window-width=410 --window-height=820 --start-app={pkg}",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            });
+            StatusLogText.Text = $"Streaming {pkg} (screen curtain on)";
+        }
+        catch
+        {
+            StatusLogText.Text = "scrcpy not found — install with: sudo pacman -S scrcpy (Arch) or winget install Genymobile.scrcpy";
+        }
     }
 }

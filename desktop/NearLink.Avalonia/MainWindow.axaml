@@ -350,13 +350,14 @@
 
             <!-- 6. Android Apps View (Grid) -->
             <Grid x:Name="AppsView" RowDefinitions="Auto,*" IsVisible="False">
-                <Grid Grid.Row="0" Margin="0,0,0,16" ColumnDefinitions="*,200,Auto">
+                <Grid Grid.Row="0" Margin="0,0,0,16" ColumnDefinitions="*,180,Auto,Auto">
                     <StackPanel Spacing="2">
                         <TextBlock Text="Android Apps" FontSize="22" FontWeight="Bold" Foreground="#F3F4F6" />
-                        <TextBlock Text="Stream individual Android apps via scrcpy (--new-display)" FontSize="12" Foreground="#9CA3AF" />
+                        <TextBlock Text="Stream isolated app windows over Wireless ADB (scrcpy)" FontSize="12" Foreground="#9CA3AF" />
                     </StackPanel>
                     <TextBox x:Name="AppSearchBox" Grid.Column="1" Margin="10,0" Watermark="Search apps..." VerticalAlignment="Center" TextChanged="OnAppSearchChanged" />
-                    <Button Grid.Column="2" Content="Refresh Apps" CornerRadius="8" Click="OnRefreshApps" />
+                    <Button Grid.Column="2" Margin="0,0,8,0" Content="Wireless ADB" CornerRadius="8" Click="OnEnableWirelessAdb" />
+                    <Button Grid.Column="3" Content="Refresh Apps" CornerRadius="8" Click="OnRefreshApps" />
                 </Grid>
 
                 <ScrollViewer Grid.Row="1">

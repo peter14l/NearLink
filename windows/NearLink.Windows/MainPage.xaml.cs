@@ -622,16 +622,162 @@ public sealed partial class MainPage : Page
         }
     }
 
+    private async void OnEnableWirelessAdb(object sender, RoutedEventArgs e)
+    {
+        string? scrcpyExe = FindScrcpyExecutable();
+        string? adbExe = FindAdbExecutable(scrcpyExe);
+        if (adbExe is null)
+        {
+            StatusLogText.Text = "adb.exe not found — install scrcpy or Android platform-tools";
+            return;
+        }
+        await Task.Run(() =>
+        {
+            using var tcpip = Process.Start(new ProcessStartInfo
+            {
+                FileName = adbExe,
+                Arguments = "tcpip 5555",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            });
+            tcpip?.WaitForExit(4000);
+            if (!string.IsNullOrEmpty(_server.PeerIpAddress))
+            {
+                using var conn = Process.Start(new ProcessStartInfo
+                {
+                    FileName = adbExe,
+                    Arguments = $"connect {_server.PeerIpAddress}:5555",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                });
+                conn?.WaitForExit(4000);
+            }
+        });
+        StatusLogText.Text = string.IsNullOrEmpty(_server.PeerIpAddress)
+            ? "Enabled ADB TCP/IP (5555) — you can unplug USB"
+            : $"Wireless ADB ready ({_server.PeerIpAddress}:5555) — you can unplug USB";
+    }
+
     private async void OnLaunchAndroidApp(object sender, RoutedEventArgs e)
     {
         if (sender is not Button btn || btn.Tag is not string pkg)
         {
             return;
         }
-        string label = _allApps.FirstOrDefault(a => a.PackageName == pkg)?.Label ?? pkg;
-        var win = new ScreenStreamWindow(_server, $"NearLink — {label}");
-        win.Activate();
-        await _server.StartScreenStreamAsync(pkg);
-        StatusLogText.Text = $"Streaming {label} over Wi-Fi...";
+
+        string? scrcpyExe = FindScrcpyExecutable();
+        if (scrcpyExe is null)
+        {
+            var dlg = new ContentDialog
+            {
+                XamlRoot = this.XamlRoot,
+                Title = "scrcpy is not installed",
+                Content = "NearLink uses scrcpy to stream isolated Android app windows with screen curtain.\n\nInstall scrcpy now via WinGet?",
+                PrimaryButtonText = "Install scrcpy",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Primary,
+            };
+
+            if (await dlg.ShowAsync() != ContentDialogResult.Primary)
+            {
+                return;
+            }
+
+            ScrcpyInstallBanner.Visibility = Visibility.Visible;
+            ScrcpyInstallText.Text = "Installing scrcpy via WinGet (Genymobile.scrcpy)...";
+            StatusLogText.Text = "Installing scrcpy...";
+
+            int exitCode = await Task.Run(() =>
+            {
+                using var proc = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "winget",
+                    Arguments = "install --id Genymobile.scrcpy -e --accept-package-agreements --accept-source-agreements",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                });
+                proc?.WaitForExit();
+                return proc?.ExitCode ?? -1;
+            });
+
+            scrcpyExe = FindScrcpyExecutable();
+            ScrcpyInstallBanner.Visibility = Visibility.Collapsed;
+            if (scrcpyExe is null)
+            {
+                StatusLogText.Text = $"scrcpy install exited ({exitCode}).";
+                return;
+            }
+        }
+
+        string? adbExe = FindAdbExecutable(scrcpyExe);
+        if (adbExe is not null && !string.IsNullOrEmpty(_server.PeerIpAddress))
+        {
+            await Task.Run(() =>
+            {
+                using var conn = Process.Start(new ProcessStartInfo
+                {
+                    FileName = adbExe,
+                    Arguments = $"connect {_server.PeerIpAddress}:5555",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                });
+                conn?.WaitForExit(2500);
+            });
+        }
+
+        Process.Start(new ProcessStartInfo
+        {
+            FileName = scrcpyExe,
+            Arguments = $"--new-display=720x1440/280 --no-vd-system-decorations --turn-screen-off --window-width=410 --window-height=820 --start-app={pkg}",
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        });
+        StatusLogText.Text = $"Streaming {pkg} (screen curtain on)";
+    }
+
+    private static string? FindAdbExecutable(string? scrcpyExe)
+    {
+        var candidates = new[]
+        {
+            scrcpyExe is not null ? Path.Combine(Path.GetDirectoryName(scrcpyExe) ?? string.Empty, "adb.exe") : string.Empty,
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Android", "Sdk", "platform-tools", "adb.exe"),
+        };
+        return candidates.FirstOrDefault(p => !string.IsNullOrEmpty(p) && File.Exists(p));
+    }
+
+    private static string? FindScrcpyExecutable()
+    {
+        string wingetDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Microsoft", "WinGet", "Packages");
+        if (Directory.Exists(wingetDir))
+        {
+            var found = Directory.GetFiles(wingetDir, "scrcpy.exe", SearchOption.AllDirectories).FirstOrDefault();
+            if (found is not null)
+            {
+                return found;
+            }
+        }
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo
+            {
+                FileName = "where.exe",
+                Arguments = "scrcpy",
+                RedirectStandardOutput = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            });
+            string? line = p?.StandardOutput.ReadLine();
+            p?.WaitForExit(1000);
+            if (!string.IsNullOrWhiteSpace(line) && File.Exists(line))
+            {
+                return line.Trim();
+            }
+        }
+        catch
+        {
+        }
+        return null;
     }
 }

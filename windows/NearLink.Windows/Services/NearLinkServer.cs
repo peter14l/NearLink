@@ -25,6 +25,7 @@ public sealed class NearLinkServer : IDisposable
     public string DeviceId { get; } = Environment.MachineName + "-" + Environment.UserName;
     public string DeviceName { get; } = Environment.MachineName;
     public string PairingPin { get; private set; } = GeneratePin();
+    public string? PeerIpAddress { get; private set; }
 
     public string DownloadsFolder { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
@@ -341,6 +342,7 @@ public sealed class NearLinkServer : IDisposable
             _activeClient?.Dispose();
             _activeClient = client;
             _activeStream = stream;
+            PeerIpAddress = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString();
 
             LogMessage?.Invoke($"Connected to {peerName}");
             StatusChanged?.Invoke(new DeviceStatusModel

@@ -834,15 +834,17 @@
                 <Grid Grid.Row="0" ColumnSpacing="10">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="200" />
+                        <ColumnDefinition Width="180" />
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Spacing="2">
                         <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Android Apps" />
-                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Stream phone screen &amp; apps over Wi-Fi (zero ADB)" />
+                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Stream isolated app windows over Wireless ADB (scrcpy)" />
                     </StackPanel>
                     <TextBox x:Name="AppSearchBox" Grid.Column="1" VerticalAlignment="Center" PlaceholderText="Search apps..." TextChanged="OnAppSearchChanged" />
-                    <Button Grid.Column="2" VerticalAlignment="Center" Click="OnRefreshApps" Content="Refresh Apps" CornerRadius="8" />
+                    <Button Grid.Column="2" VerticalAlignment="Center" Click="OnEnableWirelessAdb" Content="Wireless ADB" CornerRadius="8" ToolTipService.ToolTip="Enable Wireless ADB (one-time USB setup)" />
+                    <Button Grid.Column="3" VerticalAlignment="Center" Click="OnRefreshApps" Content="Refresh Apps" CornerRadius="8" />
                 </Grid>
 
                 <Border
