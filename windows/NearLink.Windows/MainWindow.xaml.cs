@@ -19,10 +19,26 @@ public sealed partial class MainWindow : Window
     private readonly TrayIconService _tray;
     private bool _allowExit;
 
-    public MainWindow()
+    public MainWindow(EventWaitHandle? showWindowEvent = null)
     {
         InitializeComponent();
         Hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+
+        if (showWindowEvent is not null)
+        {
+            _ = Task.Run(() =>
+            {
+                while (showWindowEvent.WaitOne())
+                {
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        IsWindowVisible = true;
+                        AppWindow.Show();
+                        Activate();
+                    });
+                }
+            });
+        }
 
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);

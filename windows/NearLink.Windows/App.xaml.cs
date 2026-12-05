@@ -22,7 +22,9 @@ namespace NearLink_Windows;
 public partial class App : Application
 {
     private Window? _window;
-    
+    private static Mutex? _singleInstanceMutex;
+    private static EventWaitHandle? _showWindowEvent;
+
     /// <summary>
     /// Initializes the singleton application object.  This is the first line of authored code
     /// executed, and as such is the logical equivalent of main() or WinMain().
@@ -38,10 +40,20 @@ public partial class App : Application
     /// <param name="args">Details about the launch request and process.</param>
     protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
     {
+        _singleInstanceMutex = new Mutex(true, "Local\\NearLink_SingleInstance_Mutex", out bool createdNew);
+        _showWindowEvent = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\NearLink_ShowWindow_Event");
+
+        if (!createdNew)
+        {
+            _showWindowEvent.Set();
+            Exit();
+            return;
+        }
+
         bool startMinimized = Environment.GetCommandLineArgs().Any(a =>
             string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
 
-        var mainWin = new MainWindow();
+        var mainWin = new MainWindow(_showWindowEvent);
         _window = mainWin;
         if (startMinimized)
         {
