@@ -568,42 +568,18 @@ public partial class MainWindow : Window
         if (sender is not Button btn || btn.Tag is not string pkg) return;
         try
         {
-            var scrcpyProc = Process.Start(new ProcessStartInfo
+            Process.Start(new ProcessStartInfo
             {
                 FileName = "scrcpy",
-                Arguments = $"--new-display=720x1440/280 --no-vd-system-decorations --window-width=410 --window-height=820 --start-app={pkg}",
+                Arguments = $"--new-display=720x1440/280 --no-vd-system-decorations --turn-screen-off --window-width=410 --window-height=820 --start-app={pkg}",
                 UseShellExecute = false,
                 CreateNoWindow = true,
             });
-            StatusLogText.Text = $"Streaming {pkg} via scrcpy...";
-            if (scrcpyProc is not null)
-            {
-                _ = ActivateScreenCurtainAfterDelayAsync(scrcpyProc);
-            }
+            StatusLogText.Text = $"Streaming {pkg} (screen curtain on)";
         }
         catch
         {
             StatusLogText.Text = "scrcpy not found — install with: sudo pacman -S scrcpy (Arch) or winget install Genymobile.scrcpy";
-        }
-    }
-
-    private async Task ActivateScreenCurtainAfterDelayAsync(Process scrcpyProc)
-    {
-        await Task.Delay(6000);
-        if (scrcpyProc.HasExited) return;
-        try
-        {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = "adb",
-                Arguments = "shell input keyevent 223",
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            });
-            Dispatcher.UIThread.Post(() => StatusLogText.Text = "Phone screen curtain active");
-        }
-        catch
-        {
         }
     }
 }

@@ -673,53 +673,14 @@ public sealed partial class MainPage : Page
             }
         }
 
-        var scrcpyProc = Process.Start(new ProcessStartInfo
+        Process.Start(new ProcessStartInfo
         {
             FileName = scrcpyExe,
-            Arguments = $"--new-display=720x1440/280 --no-vd-system-decorations --window-width=410 --window-height=820 --start-app={pkg}",
+            Arguments = $"--new-display=720x1440/280 --no-vd-system-decorations --turn-screen-off --window-width=410 --window-height=820 --start-app={pkg}",
             UseShellExecute = false,
             CreateNoWindow = true,
         });
-        StatusLogText.Text = $"Streaming {pkg} in a new window via scrcpy";
-        if (scrcpyProc is not null)
-        {
-            _ = ActivateScreenCurtainAfterDelayAsync(scrcpyProc, scrcpyExe);
-        }
-    }
-
-    private async Task ActivateScreenCurtainAfterDelayAsync(Process scrcpyProc, string scrcpyExe)
-    {
-        await Task.Delay(6000);
-        if (scrcpyProc.HasExited)
-        {
-            return;
-        }
-
-        string? adbExe = new[]
-        {
-            Path.Combine(Path.GetDirectoryName(scrcpyExe) ?? string.Empty, "adb.exe"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Android", "Sdk", "platform-tools", "adb.exe"),
-        }.FirstOrDefault(File.Exists);
-
-        if (adbExe is null)
-        {
-            return;
-        }
-
-        try
-        {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = adbExe,
-                Arguments = "shell input keyevent 223",
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            });
-            DispatcherQueue.TryEnqueue(() => StatusLogText.Text = "Phone screen curtain active");
-        }
-        catch
-        {
-        }
+        StatusLogText.Text = $"Streaming {pkg} (screen curtain on)";
     }
 
     private static string? FindScrcpyExecutable()
