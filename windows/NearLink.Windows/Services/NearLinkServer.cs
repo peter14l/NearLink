@@ -567,7 +567,7 @@ public sealed class NearLinkServer : IDisposable
         {
             if (File.Exists(_trustedFile))
             {
-                var loaded = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(_trustedFile));
+                var loaded = JsonSerializer.Deserialize(File.ReadAllText(_trustedFile), NearLinkJsonContext.Default.DictionaryStringString);
                 if (loaded is not null)
                 {
                     _trustedTokens = new Dictionary<string, string>(loaded, StringComparer.Ordinal);
@@ -586,7 +586,7 @@ public sealed class NearLinkServer : IDisposable
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_trustedFile)!);
-            File.WriteAllText(_trustedFile, JsonSerializer.Serialize(_trustedTokens));
+            File.WriteAllText(_trustedFile, JsonSerializer.Serialize(_trustedTokens, NearLinkJsonContext.Default.DictionaryStringString));
         }
         catch
         {

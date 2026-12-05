@@ -249,18 +249,22 @@ public sealed class WireMessage
     public long? DurationMs { get; set; }
 }
 
+[JsonSourceGenerationOptions(
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    PropertyNameCaseInsensitive = true)]
+[JsonSerializable(typeof(WireMessage))]
+[JsonSerializable(typeof(Dictionary<string, string>))]
+internal partial class NearLinkJsonContext : JsonSerializerContext
+{
+}
+
 public static class WireFraming
 {
     private const int MaxFrameBytes = 64 * 1024 * 1024;
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        PropertyNameCaseInsensitive = true,
-    };
 
     public static async Task WriteMessageAsync(Stream stream, WireMessage message, CancellationToken ct)
     {
-        byte[] json = JsonSerializer.SerializeToUtf8Bytes(message, JsonOptions);
+        byte[] json = JsonSerializer.SerializeToUtf8Bytes(message, NearLinkJsonContext.Default.WireMessage);
         byte[] header = new byte[4];
         BinaryPrimitives.WriteUInt32BigEndian(header, (uint)json.Length);
         await stream.WriteAsync(header, ct);
@@ -285,7 +289,7 @@ public static class WireFraming
 
         byte[] payload = new byte[length];
         await ReadExactAsync(stream, payload, ct);
-        return JsonSerializer.Deserialize<WireMessage>(payload, JsonOptions);
+        return JsonSerializer.Deserialize(payload, NearLinkJsonContext.Default.WireMessage);
     }
 
     private static async Task<int> ReadExactAsync(Stream stream, byte[] buffer, CancellationToken ct)
@@ -308,13 +312,13 @@ public static class WireFraming
     }
 
     public static string SerializeDiscovery(WireMessage msg) =>
-        Encoding.UTF8.GetString(JsonSerializer.SerializeToUtf8Bytes(msg, JsonOptions));
+        Encoding.UTF8.GetString(JsonSerializer.SerializeToUtf8Bytes(msg, NearLinkJsonContext.Default.WireMessage));
 
     public static WireMessage? DeserializeDiscovery(byte[] data)
     {
         try
         {
-            return JsonSerializer.Deserialize<WireMessage>(data, JsonOptions);
+            return JsonSerializer.Deserialize(data, NearLinkJsonContext.Default.WireMessage);
         }
         catch
         {
