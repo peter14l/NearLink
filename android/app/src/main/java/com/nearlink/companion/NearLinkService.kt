@@ -41,6 +41,7 @@ import android.telephony.SmsManager
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
 import android.util.Base64
+import android.util.Log
 import android.util.Size
 import android.view.KeyEvent
 import androidx.core.app.NotificationCompat
@@ -277,12 +278,15 @@ class NearLinkService : Service() {
     private fun forgetPairedPc() {
         getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
         pairedPcName = null
+        disconnectInternal()
         disconnect()
     }
 
     private fun connectInternal(host: String, pin: String?, authToken: String?) {
+        disconnectInternal()
         ioExecutor.execute {
             disconnectInternal()
+            Log.i("NearLink", "Connecting to $host (pin=${pin != null}, token=${authToken != null})")
             updateStatus("Connecting to $host...", false)
             try {
                 val sock = Socket()
@@ -303,6 +307,7 @@ class NearLinkService : Service() {
                 val resp = readFrame(inp) ?: throw IllegalStateException("No pair response")
                 if (!resp.optBoolean("accepted", false)) {
                     sock.close()
+                    Log.w("NearLink", "Auth rejected by $host (pin=${pin != null})")
                     if (authToken != null) {
                         getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
                             .remove(KEY_AUTH_TOKEN)
@@ -329,6 +334,7 @@ class NearLinkService : Service() {
 
                 socket = sock
                 outputStream = out
+                Log.i("NearLink", "Connected to $pcName ($host)")
                 updateStatus("Connected to $pcName", true)
                 sendDeviceStatus()
                 sendWallpaper()
@@ -338,6 +344,7 @@ class NearLinkService : Service() {
                     handleIncoming(msg)
                 }
             } catch (e: Exception) {
+                Log.e("NearLink", "Connection error: ${e.message}", e)
                 updateStatus("Disconnected: ${e.message}", false)
             } finally {
                 disconnectInternal()
@@ -346,6 +353,7 @@ class NearLinkService : Service() {
     }
 
     private fun disconnect() {
+        disconnectInternal()
         ioExecutor.execute {
             disconnectInternal()
             updateStatus("Disconnected", false)
