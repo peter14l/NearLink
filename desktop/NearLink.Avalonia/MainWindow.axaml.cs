@@ -134,6 +134,19 @@ public partial class MainWindow : Window
             _allNotifications.RemoveRange(100, _allNotifications.Count - 100);
         }
         RefreshNotificationFilter();
+
+        if (!IsActive)
+        {
+            var popup = new NotificationPopupWindow(
+                item,
+                _server.SendNotificationReplyAsync,
+                id =>
+                {
+                    RemoveNotification(id);
+                    return _server.SendNotificationDismissAsync(id);
+                });
+            popup.Show();
+        }
     }
 
     private void LoadWallpaper(string base64Data)

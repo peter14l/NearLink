@@ -1,0 +1,40 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="NearLink.Avalonia.NotificationPopupWindow"
+        Title="NearLink Notification"
+        Width="370"
+        SizeToContent="Height"
+        SystemDecorations="None"
+        Topmost="True"
+        ShowInTaskbar="False"
+        CanResize="False"
+        Background="#161A22">
+
+    <Border Background="#161A22"
+            BorderBrush="#2A3140"
+            BorderThickness="1"
+            Padding="14">
+        <StackPanel Spacing="8">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <Border Width="32" Height="32" Margin="0,0,10,0" CornerRadius="8" Background="#4F8CFF" ClipToBounds="True">
+                    <Grid>
+                        <TextBlock x:Name="AppInitialText" Text="?" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <Image x:Name="AppIconImg" Width="32" Height="32" Stretch="UniformToFill" />
+                    </Grid>
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                    <TextBlock x:Name="AppNameText" Text="App" FontSize="12" Foreground="#9CA3AF" />
+                    <TextBlock x:Name="TitleText" Text="Title" FontSize="14" FontWeight="SemiBold" Foreground="#F3F4F6" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <Button Grid.Column="2" Content="X" FontSize="11" Padding="6,2" Background="Transparent" BorderThickness="0" Click="OnCloseClicked" />
+            </Grid>
+
+            <TextBlock x:Name="BodyText" Text="Message" Foreground="#D1D5DB" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+
+            <Grid x:Name="ReplyRow" ColumnDefinitions="*,Auto" IsVisible="False">
+                <TextBox x:Name="ReplyBox" Grid.Column="0" Margin="0,0,6,0" Watermark="Quick reply..." CornerRadius="8" GotFocus="OnReplyFocused" />
+                <Button Grid.Column="1" Content="Send" Background="#4F8CFF" Foreground="White" CornerRadius="8" Click="OnSendReplyClicked" />
+            </Grid>
+        </StackPanel>
+    </Border>
+</Window>
