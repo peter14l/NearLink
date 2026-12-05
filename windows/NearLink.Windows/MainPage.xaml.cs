@@ -729,7 +729,7 @@ public sealed partial class MainPage : Page
         Process.Start(new ProcessStartInfo
         {
             FileName = scrcpyExe,
-            Arguments = $"--new-display=720x1440/280 --no-vd-system-decorations --turn-screen-off --no-audio --window-width=410 --window-height=820 --start-app={pkg}",
+            Arguments = $"--new-display=720x1440/280 --no-vd-system-decorations --turn-screen-off --audio-source=output --audio-codec=raw --window-width=410 --window-height=820 --start-app={pkg}",
             UseShellExecute = false,
             CreateNoWindow = true,
         });
