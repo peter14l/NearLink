@@ -33,290 +33,140 @@
             <KeyboardAccelerator Modifiers="Control" Key="Number8" Invoked="OnTabShortcutInvoked" />
         </NavigationView.KeyboardAccelerators>
 
-        <!-- Left Companion Pane Header: Phone Hero + Quick Action Tiles -->
+        <!-- Left Companion Pane Header: Compact Phone Hero + Single-Row Quick Controls -->
         <NavigationView.PaneHeader>
-            <StackPanel Padding="12,8,12,8" Spacing="12">
-                <!-- Phone Hero Card with Blurred Phone Wallpaper -->
-                <Border
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                    BorderThickness="1"
-                    CornerRadius="12">
-                    <Grid>
-                        <Image
-                            x:Name="PhoneWallpaperImage"
-                            Opacity="0.28"
-                            Stretch="UniformToFill" />
+            <Grid Margin="12,6,12,6" CornerRadius="10">
+                <Image
+                    x:Name="PhoneWallpaperImage"
+                    Opacity="0.18"
+                    Stretch="UniformToFill" />
+                <StackPanel Padding="8,8,8,8" Spacing="10">
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
                         <Border
-                            Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}"
-                            Opacity="0.72" />
-                        <StackPanel Padding="14" Spacing="10">
-                        <Grid ColumnSpacing="12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-
-                            <Border
-                                Width="42"
-                                Height="42"
-                                Background="{ThemeResource AccentFillColorDefaultBrush}"
-                                CornerRadius="10">
-                                <FontIcon
-                                    FontSize="20"
-                                    Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
-                                    Glyph="&#xE8EA;" />
-                            </Border>
-
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                                <TextBlock
-                                    x:Name="DeviceNameText"
-                                    FontWeight="SemiBold"
-                                    Text="Waiting for phone..."
-                                    TextTrimming="CharacterEllipsis" />
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <Ellipse
-                                        x:Name="StatusDot"
-                                        Width="8"
-                                        Height="8"
-                                        VerticalAlignment="Center"
-                                        Fill="#F59E0B" />
-                                    <TextBlock
-                                        x:Name="ConnectionBadgeText"
-                                        FontSize="12"
-                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                        Text="Disconnected" />
-                                </StackPanel>
-                            </StackPanel>
-
-                            <StackPanel
-                                Grid.Column="2"
-                                HorizontalAlignment="Right"
-                                VerticalAlignment="Center"
-                                Orientation="Horizontal"
-                                Spacing="4">
-                                <FontIcon
-                                    x:Name="BatteryIcon"
-                                    FontSize="14"
-                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    Glyph="&#xEBAA;" />
-                                <TextBlock
-                                    x:Name="BatteryText"
-                                    FontSize="13"
-                                    FontWeight="SemiBold"
-                                    Text="--" />
-                            </StackPanel>
-                        </Grid>
-
-                        <!-- Quick Action Tiles (Sound / Vibrate / Silent / DND) -->
-                        <Grid ColumnSpacing="6" RowSpacing="6">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-
-                            <Button
-                                x:Name="BtnRingerNormal"
-                                Grid.Row="0"
-                                Grid.Column="0"
-                                HorizontalAlignment="Stretch"
-                                Padding="8,8"
-                                Click="OnSetRingerNormal"
-                                CornerRadius="8">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <FontIcon FontSize="14" Glyph="&#xE767;" />
-                                    <TextBlock FontSize="12" Text="Sound" />
-                                </StackPanel>
-                            </Button>
-
-                            <Button
-                                x:Name="BtnRingerVibrate"
-                                Grid.Row="0"
-                                Grid.Column="1"
-                                HorizontalAlignment="Stretch"
-                                Padding="8,8"
-                                Click="OnSetRingerVibrate"
-                                CornerRadius="8">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <FontIcon FontSize="14" Glyph="&#xE877;" />
-                                    <TextBlock FontSize="12" Text="Vibrate" />
-                                </StackPanel>
-                            </Button>
-
-                            <Button
-                                x:Name="BtnRingerSilent"
-                                Grid.Row="1"
-                                Grid.Column="0"
-                                HorizontalAlignment="Stretch"
-                                Padding="8,8"
-                                Click="OnSetRingerSilent"
-                                CornerRadius="8">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <FontIcon FontSize="14" Glyph="&#xE74F;" />
-                                    <TextBlock FontSize="12" Text="Silent" />
-                                </StackPanel>
-                            </Button>
-
-                            <ToggleButton
-                                x:Name="BtnDnd"
-                                Grid.Row="1"
-                                Grid.Column="1"
-                                HorizontalAlignment="Stretch"
-                                Padding="8,8"
-                                Click="OnDndClicked"
-                                CornerRadius="8">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <FontIcon FontSize="14" Glyph="&#xE708;" />
-                                    <TextBlock FontSize="12" Text="DND" />
-                                </StackPanel>
-                            </ToggleButton>
-
-                            <Button
-                                x:Name="BtnRingPhone"
-                                Grid.Row="2"
-                                Grid.ColumnSpan="2"
-                                HorizontalAlignment="Stretch"
-                                Padding="8,8"
-                                Click="OnRingPhone"
-                                CornerRadius="8"
-                                ToolTipService.ToolTip="Play a max-volume alarm on the phone for 12 seconds">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <FontIcon FontSize="14" Glyph="&#xEA8F;" />
-                                    <TextBlock FontSize="12" Text="Ring Phone" />
-                                </StackPanel>
-                            </Button>
-                        </Grid>
-
-                        <!-- Media & Clipboard Mini Bar -->
-                        <Border
-                            Padding="6"
-                            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                            CornerRadius="8">
-                            <Grid>
-                                <StackPanel
-                                    HorizontalAlignment="Left"
-                                    Orientation="Horizontal"
-                                    Spacing="2">
-                                    <Button
-                                        Padding="8,6"
-                                        Background="Transparent"
-                                        BorderThickness="0"
-                                        Click="OnMediaPrev"
-                                        ToolTipService.ToolTip="Previous Track">
-                                        <FontIcon FontSize="13" Glyph="&#xE892;" />
-                                    </Button>
-                                    <Button
-                                        Padding="8,6"
-                                        Background="Transparent"
-                                        BorderThickness="0"
-                                        Click="OnMediaPlayPause"
-                                        ToolTipService.ToolTip="Play / Pause">
-                                        <FontIcon FontSize="13" Glyph="&#xE768;" />
-                                    </Button>
-                                    <Button
-                                        Padding="8,6"
-                                        Background="Transparent"
-                                        BorderThickness="0"
-                                        Click="OnMediaNext"
-                                        ToolTipService.ToolTip="Next Track">
-                                        <FontIcon FontSize="13" Glyph="&#xE893;" />
-                                    </Button>
-                                    <Button
-                                        Padding="8,6"
-                                        Background="Transparent"
-                                        BorderThickness="0"
-                                        Click="OnVolDown"
-                                        ToolTipService.ToolTip="Volume Down">
-                                        <FontIcon FontSize="13" Glyph="&#xE993;" />
-                                    </Button>
-                                    <Button
-                                        Padding="8,6"
-                                        Background="Transparent"
-                                        BorderThickness="0"
-                                        Click="OnVolUp"
-                                        ToolTipService.ToolTip="Volume Up">
-                                        <FontIcon FontSize="13" Glyph="&#xE995;" />
-                                    </Button>
-                                </StackPanel>
-                                <Button
-                                    HorizontalAlignment="Right"
-                                    Padding="8,6"
-                                    Background="Transparent"
-                                    BorderThickness="0"
-                                    Click="OnSendClipboard"
-                                    ToolTipService.ToolTip="Send PC Clipboard to Phone">
-                                    <FontIcon FontSize="13" Glyph="&#xE77F;" />
-                                </Button>
-                            </Grid>
-                        </Border>
-
-                        <!-- Now Playing + Remote Volume -->
-                        <Border
-                            Padding="8"
-                            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                            CornerRadius="8">
-                            <Grid ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Border
-                                    Width="38"
-                                    Height="38"
-                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                    CornerRadius="6">
-                                    <Image
-                                        x:Name="AlbumArtImage"
-                                        Width="38"
-                                        Height="38"
-                                        Stretch="UniformToFill" />
-                                </Border>
-                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                                    <TextBlock
-                                        x:Name="NowPlayingTitle"
-                                        FontSize="12"
-                                        FontWeight="SemiBold"
-                                        Text="Nothing playing"
-                                        TextTrimming="CharacterEllipsis" />
-                                    <TextBlock
-                                        x:Name="NowPlayingArtist"
-                                        FontSize="11"
-                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                        Text="—"
-                                        TextTrimming="CharacterEllipsis" />
-                                </StackPanel>
-                            </Grid>
-                        </Border>
-
-                        <Grid ColumnSpacing="6">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
+                            Width="36"
+                            Height="36"
+                            Background="{ThemeResource AccentFillColorDefaultBrush}"
+                            CornerRadius="9">
                             <FontIcon
+                                FontSize="17"
+                                Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
+                                Glyph="&#xE8EA;" />
+                        </Border>
+
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                            <TextBlock
+                                x:Name="DeviceNameText"
                                 FontSize="13"
-                                VerticalAlignment="Center"
+                                FontWeight="SemiBold"
+                                Text="Waiting for phone..."
+                                TextTrimming="CharacterEllipsis" />
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Ellipse
+                                    x:Name="StatusDot"
+                                    Width="7"
+                                    Height="7"
+                                    VerticalAlignment="Center"
+                                    Fill="#F59E0B" />
+                                <TextBlock
+                                    x:Name="ConnectionBadgeText"
+                                    FontSize="11"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Text="Disconnected" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel
+                            Grid.Column="2"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            Orientation="Horizontal"
+                            Spacing="4">
+                            <FontIcon
+                                x:Name="BatteryIcon"
+                                FontSize="13"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Glyph="&#xE767;" />
-                            <Slider
-                                x:Name="VolumeSlider"
-                                Grid.Column="1"
-                                Maximum="100"
-                                Minimum="0"
-                                StepFrequency="1"
-                                Value="50"
-                                ValueChanged="OnVolumeSliderChanged" />
-                        </Grid>
+                                Glyph="&#xEBAA;" />
+                            <TextBlock
+                                x:Name="BatteryText"
+                                FontSize="12"
+                                FontWeight="SemiBold"
+                                Text="--" />
                         </StackPanel>
                     </Grid>
-                </Border>
-            </StackPanel>
+
+                    <!-- Single-Row Quick Actions (Sound / Vibrate / Silent / DND / Ring) -->
+                    <Grid ColumnSpacing="4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Button
+                            x:Name="BtnRingerNormal"
+                            Grid.Column="0"
+                            HorizontalAlignment="Stretch"
+                            Padding="0,7"
+                            Click="OnSetRingerNormal"
+                            CornerRadius="8"
+                            ToolTipService.ToolTip="Sound">
+                            <FontIcon FontSize="14" Glyph="&#xE767;" />
+                        </Button>
+
+                        <Button
+                            x:Name="BtnRingerVibrate"
+                            Grid.Column="1"
+                            HorizontalAlignment="Stretch"
+                            Padding="0,7"
+                            Click="OnSetRingerVibrate"
+                            CornerRadius="8"
+                            ToolTipService.ToolTip="Vibrate">
+                            <FontIcon FontSize="14" Glyph="&#xE877;" />
+                        </Button>
+
+                        <Button
+                            x:Name="BtnRingerSilent"
+                            Grid.Column="2"
+                            HorizontalAlignment="Stretch"
+                            Padding="0,7"
+                            Click="OnSetRingerSilent"
+                            CornerRadius="8"
+                            ToolTipService.ToolTip="Silent">
+                            <FontIcon FontSize="14" Glyph="&#xE74F;" />
+                        </Button>
+
+                        <ToggleButton
+                            x:Name="BtnDnd"
+                            Grid.Column="3"
+                            HorizontalAlignment="Stretch"
+                            Padding="0,7"
+                            Click="OnDndClicked"
+                            CornerRadius="8"
+                            ToolTipService.ToolTip="Do Not Disturb">
+                            <FontIcon FontSize="14" Glyph="&#xE708;" />
+                        </ToggleButton>
+
+                        <Button
+                            x:Name="BtnRingPhone"
+                            Grid.Column="4"
+                            HorizontalAlignment="Stretch"
+                            Padding="0,7"
+                            Click="OnRingPhone"
+                            CornerRadius="8"
+                            ToolTipService.ToolTip="Ring Phone (12s max-volume alarm)">
+                            <FontIcon FontSize="14" Glyph="&#xEA8F;" />
+                        </Button>
+                    </Grid>
+                </StackPanel>
+            </Grid>
         </NavigationView.PaneHeader>
 
         <!-- Feature Tabs -->
@@ -367,77 +217,134 @@
             </NavigationViewItem>
         </NavigationView.MenuItems>
 
-        <!-- Pane Footer: LAN Endpoint & Pairing PIN -->
+        <!-- Pane Footer: Now Playing, Volume & Connection Status (Transparent, Borderless) -->
         <NavigationView.PaneFooter>
-            <Border
-                Margin="12,0,12,12"
-                Padding="12"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="10">
-                <StackPanel Spacing="6">
-                    <Grid x:Name="PinRow">
+            <StackPanel Margin="16,4,16,12" Spacing="8">
+                <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                <!-- Now Playing + Transport Controls -->
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Border
+                        Width="34"
+                        Height="34"
+                        Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                        CornerRadius="6">
+                        <Image
+                            x:Name="AlbumArtImage"
+                            Width="34"
+                            Height="34"
+                            Stretch="UniformToFill" />
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
                         <TextBlock
-                            VerticalAlignment="Center"
+                            x:Name="NowPlayingTitle"
                             FontSize="12"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Text="Pairing PIN" />
-                        <StackPanel
-                            HorizontalAlignment="Right"
-                            Orientation="Horizontal"
-                            Spacing="6">
-                            <TextBlock
-                                x:Name="PinText"
-                                VerticalAlignment="Center"
-                                FontSize="14"
-                                FontWeight="Bold"
-                                IsTextSelectionEnabled="True"
-                                Text="------" />
-                            <Button
-                                Padding="6,4"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                Click="OnCopyPin"
-                                ToolTipService.ToolTip="Copy PIN">
-                                <FontIcon FontSize="12" Glyph="&#xE8C8;" />
-                            </Button>
-                        </StackPanel>
-                    </Grid>
-                    <TextBlock
-                        x:Name="EndpointInfoText"
-                        FontSize="11"
-                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                        IsTextSelectionEnabled="True"
-                        Text="LAN: ..."
-                        TextTrimming="CharacterEllipsis" />
-                    <TextBlock
-                        x:Name="StatusLogText"
-                        FontSize="11"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Text="Starting NearLink..."
-                        TextTrimming="CharacterEllipsis" />
-                    <Grid>
+                            FontWeight="SemiBold"
+                            Text="Nothing playing"
+                            TextTrimming="CharacterEllipsis" />
                         <TextBlock
-                            VerticalAlignment="Center"
+                            x:Name="NowPlayingArtist"
                             FontSize="11"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Text="Native toasts" />
-                        <ToggleSwitch
-                            x:Name="ToastModeToggle"
-                            HorizontalAlignment="Right"
-                            IsOn="True"
-                            OffContent="In-app"
-                            OnContent="Native"
-                            Toggled="OnToastModeToggled" />
-                    </Grid>
+                            Text="—"
+                            TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Orientation="Horizontal" Spacing="0">
+                        <Button
+                            Padding="6,5"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Click="OnMediaPrev"
+                            ToolTipService.ToolTip="Previous Track">
+                            <FontIcon FontSize="12" Glyph="&#xE892;" />
+                        </Button>
+                        <Button
+                            Padding="6,5"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Click="OnMediaPlayPause"
+                            ToolTipService.ToolTip="Play / Pause">
+                            <FontIcon FontSize="12" Glyph="&#xE768;" />
+                        </Button>
+                        <Button
+                            Padding="6,5"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Click="OnMediaNext"
+                            ToolTipService.ToolTip="Next Track">
+                            <FontIcon FontSize="12" Glyph="&#xE893;" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Remote Volume Slider -->
+                <Grid ColumnSpacing="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon
+                        FontSize="12"
+                        VerticalAlignment="Center"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Glyph="&#xE767;" />
+                    <Slider
+                        x:Name="VolumeSlider"
+                        Grid.Column="1"
+                        Maximum="100"
+                        Minimum="0"
+                        StepFrequency="1"
+                        Value="50"
+                        ValueChanged="OnVolumeSliderChanged" />
+                </Grid>
+
+                <!-- PIN & Status Strip -->
+                <Grid x:Name="PinRow">
                     <TextBlock
-                        x:Name="ToastWriteCounterText"
+                        VerticalAlignment="Center"
                         FontSize="11"
-                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                        Text="Native toast writes: 0 · in-app: 0" />
-                </StackPanel>
-            </Border>
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="Pairing PIN" />
+                    <StackPanel
+                        HorizontalAlignment="Right"
+                        Orientation="Horizontal"
+                        Spacing="4">
+                        <TextBlock
+                            x:Name="PinText"
+                            VerticalAlignment="Center"
+                            FontSize="13"
+                            FontWeight="Bold"
+                            IsTextSelectionEnabled="True"
+                            Text="------" />
+                        <Button
+                            Padding="5,3"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Click="OnCopyPin"
+                            ToolTipService.ToolTip="Copy PIN">
+                            <FontIcon FontSize="11" Glyph="&#xE8C8;" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
+                <TextBlock
+                    x:Name="EndpointInfoText"
+                    FontSize="11"
+                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                    IsTextSelectionEnabled="True"
+                    Text="LAN: ..."
+                    TextTrimming="CharacterEllipsis" />
+                <TextBlock
+                    x:Name="StatusLogText"
+                    FontSize="11"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="Starting NearLink..."
+                    TextTrimming="CharacterEllipsis" />
+            </StackPanel>
         </NavigationView.PaneFooter>
 
         <!-- Right Main Content Area -->
@@ -1238,6 +1145,23 @@
                                     <ComboBoxItem Content="Light" Tag="light" />
                                     <ComboBoxItem Content="Dark" Tag="dark" />
                                 </ComboBox>
+                            </StackPanel>
+                        </Border>
+                        <Border Padding="16" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="12">
+                            <StackPanel Spacing="10">
+                                <TextBlock FontWeight="SemiBold" Text="Notifications" />
+                                <ToggleSwitch
+                                    x:Name="ToastModeToggle"
+                                    Header="Windows toast mode"
+                                    IsOn="True"
+                                    OffContent="In-app only (zero wpndatabase.db writes)"
+                                    OnContent="Native Windows notifications"
+                                    Toggled="OnToastModeToggled" />
+                                <TextBlock
+                                    x:Name="ToastWriteCounterText"
+                                    FontSize="12"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Text="Native toast writes: 0 · in-app: 0" />
                             </StackPanel>
                         </Border>
                         <Border Padding="16" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="12">

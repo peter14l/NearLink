@@ -27,6 +27,12 @@ public sealed class NearLinkServer : IDisposable
     private X509Certificate2? _serverCertificate;
     private readonly Dictionary<string, FileStream> _inboundChunks = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _inboundChunkNames = new(StringComparer.Ordinal);
+    private readonly string _sessionId = Guid.NewGuid().ToString("N");
+    private readonly string _lastPeerIpFile = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "NearLink",
+        "last_peer_ip.txt");
+    private string? _lastPeerIp;
     private CancellationTokenSource? _transferCts;
 
     public string DeviceId { get; } = Environment.MachineName + "-" + Environment.UserName;
@@ -61,6 +67,7 @@ public sealed class NearLinkServer : IDisposable
     public void Start()
     {
         LoadTrustedDevices();
+        try { if (File.Exists(_lastPeerIpFile)) _lastPeerIp = File.ReadAllText(_lastPeerIpFile).Trim(); } catch { }
         _serverCertificate = CreateServerCertificate();
         _tcpListener = new TcpListener(IPAddress.Any, NearLinkPorts.ControlTcpPort);
         _tcpListener.Start();
@@ -317,13 +324,30 @@ public sealed class NearLinkServer : IDisposable
             DeviceId = DeviceId,
             DeviceName = DeviceName,
             Platform = "windows",
+            SessionId = _sessionId,
             TcpPort = NearLinkPorts.ControlTcpPort,
         }));
 
+        long lastLoopMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         while (!ct.IsCancellationRequested)
         {
             try
             {
+                long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                if (nowMs - lastLoopMs > 10000)
+                {
+                    // System likely resumed from sleep/hibernate; clear stale socket so phone reconnects cleanly
+                    try { _activeClient?.Dispose(); } catch { }
+                    _activeClient = null;
+                    _activeStream = null;
+                    StatusChanged?.Invoke(new DeviceStatusModel
+                    {
+                        DeviceName = "Reconnecting...",
+                        IsConnected = false,
+                    });
+                }
+                lastLoopMs = nowMs;
+
                 var receiveTask = udp.ReceiveAsync(ct).AsTask();
                 var delayTask = Task.Delay(TimeSpan.FromSeconds(3), ct);
                 var completed = await Task.WhenAny(receiveTask, delayTask);
@@ -340,6 +364,10 @@ public sealed class NearLinkServer : IDisposable
                 else
                 {
                     await udp.SendAsync(announce, announce.Length, new IPEndPoint(IPAddress.Broadcast, NearLinkPorts.DiscoveryUdpPort));
+                    if (_activeStream is null && IPAddress.TryParse(_lastPeerIp, out var lastIp))
+                    {
+                        await udp.SendAsync(announce, announce.Length, new IPEndPoint(lastIp, NearLinkPorts.DiscoveryUdpPort));
+                    }
                 }
             }
             catch (OperationCanceledException)
@@ -460,6 +488,16 @@ public sealed class NearLinkServer : IDisposable
             _activeClient = client;
             _activeStream = stream;
             PeerIpAddress = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString();
+            if (!string.IsNullOrEmpty(PeerIpAddress))
+            {
+                _lastPeerIp = PeerIpAddress;
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(_lastPeerIpFile)!);
+                    File.WriteAllText(_lastPeerIpFile, PeerIpAddress);
+                }
+                catch { }
+            }
 
             LogMessage?.Invoke($"Connected to {peerName}");
             StatusChanged?.Invoke(new DeviceStatusModel

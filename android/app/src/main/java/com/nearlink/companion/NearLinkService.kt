@@ -400,6 +400,9 @@ class NearLinkService : Service() {
                         if (!savedHost.isNullOrBlank() && !savedToken.isNullOrBlank()) {
                             connectWithToken(savedHost, savedToken)
                         }
+                    } else if (isConnected && lastRxTimeMs > 0L && System.currentTimeMillis() - lastRxTimeMs > 12000L) {
+                        // Probe half-open TCP socket when no heartbeat has arrived recently
+                        sendJson(JSONObject().put("type", "ping"))
                     }
                 } catch (_: InterruptedException) {
                     break
@@ -426,13 +429,28 @@ class NearLinkService : Service() {
                             if (json.optString("type") == "discover" && (plat == "windows" || plat == "linux")) {
                                 val pcIp = packet.address.hostAddress
                                 val pcId = json.optString("deviceId", "")
+                                val pcSessionId = json.optString("sessionId", "")
                                 discoveredHost = pcIp
                                 val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                                 val savedId = prefs.getString(KEY_PC_ID, null)
                                 val savedToken = prefs.getString(KEY_AUTH_TOKEN, null)
-                                if (!isConnected && !isConnecting && pcIp != null && savedId == pcId && !savedToken.isNullOrBlank()) {
-                                    prefs.edit().putString(KEY_PC_HOST, pcIp).apply()
-                                    connectWithToken(pcIp, savedToken)
+                                if (pcIp != null && savedId == pcId && !savedToken.isNullOrBlank()) {
+                                    val sessionChanged = pcSessionId.isNotEmpty() && lastPcSessionId != null && pcSessionId != lastPcSessionId
+                                    val rxStale = isConnected && lastRxTimeMs > 0L && (System.currentTimeMillis() - lastRxTimeMs > 8000L)
+                                    if (!isConnected && !isConnecting) {
+                                        if (pcSessionId.isNotEmpty()) lastPcSessionId = pcSessionId
+                                        prefs.edit().putString(KEY_PC_HOST, pcIp).apply()
+                                        connectWithToken(pcIp, savedToken)
+                                    } else if (sessionChanged || rxStale) {
+                                        Log.i("NearLink", "PC restarted or socket stale (sessionChanged=$sessionChanged, rxStale=$rxStale), reconnecting")
+                                        lastPcSessionId = pcSessionId.ifEmpty { lastPcSessionId }
+                                        prefs.edit().putString(KEY_PC_HOST, pcIp).apply()
+                                        disconnectInternal()
+                                        updateStatus("Reconnecting...", false)
+                                        connectWithToken(pcIp, savedToken)
+                                    } else if (pcSessionId.isNotEmpty() && lastPcSessionId == null) {
+                                        lastPcSessionId = pcSessionId
+                                    }
                                 }
                                 mainHandler.post { onStateChanged?.invoke() }
                             }
@@ -449,6 +467,8 @@ class NearLinkService : Service() {
     private fun connectWithToken(host: String, authToken: String) = connectInternal(host, pin = null, authToken = authToken)
 
     @Volatile private var isConnecting = false
+    @Volatile private var lastRxTimeMs = 0L
+    @Volatile private var lastPcSessionId: String? = null
 
     /** NearLink uses a self-signed certificate on the desktop side, pinned by SHA-256 fingerprint on pairing. */
     private fun createTlsSocket(allowNewCert: Boolean): SSLSocket {
@@ -540,7 +560,8 @@ class NearLinkService : Service() {
 
                 socket = sock
                 outputStream = out
-                sock.soTimeout = 20000
+                sock.soTimeout = 15000
+                lastRxTimeMs = System.currentTimeMillis()
                 isConnecting = false
                 Log.i("NearLink", "Connected to $pcName ($host)")
                 updateStatus("Connected to $pcName", true)
@@ -549,6 +570,7 @@ class NearLinkService : Service() {
 
                 while (true) {
                     val msg = readFrame(inp) ?: break
+                    lastRxTimeMs = System.currentTimeMillis()
                     if (msg.optString("type") == "file_chunk") {
                         val raw = readRawChunk(inp, msg.optInt("length", 0)) ?: break
                         handleIncoming(msg, raw)

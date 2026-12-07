@@ -216,6 +216,9 @@ public sealed class WireMessage
     [JsonPropertyName("platform")]
     public string? Platform { get; set; }
 
+    [JsonPropertyName("sessionId")]
+    public string? SessionId { get; set; }
+
     [JsonPropertyName("tcpPort")]
     public int? TcpPort { get; set; }
 

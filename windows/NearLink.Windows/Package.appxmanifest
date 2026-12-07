@@ -11,7 +11,7 @@
   <Identity
     Name="49EDCCA1-21E9-419E-A143-EBB927804FD1"
     Publisher="CN=AppPublisher"
-    Version="0.3.0.0" />
+    Version="0.3.1.0" />
 
   <mp:PhoneIdentity PhoneProductId="49EDCCA1-21E9-419E-A143-EBB927804FD1" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
