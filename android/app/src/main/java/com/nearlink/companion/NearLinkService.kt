@@ -1,6 +1,7 @@
 package com.nearlink.companion
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -10,17 +11,25 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentUris
 import android.content.ContentValues
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageFormat
 import android.graphics.PixelFormat
+import android.graphics.SurfaceTexture
+import android.hardware.Camera
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.AudioManager
+import android.media.Image
 import android.media.ImageReader
+import android.media.Ringtone
+import android.media.RingtoneManager
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
@@ -31,6 +40,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.provider.CallLog
+import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
@@ -56,10 +66,43 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.URLEncoder
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.cert.X509Certificate
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
+import java.util.concurrent.ConcurrentLinkedDeque
+
+data class TransferRecord(
+    val name: String,
+    val size: Long,
+    val direction: String,
+    val status: String,
+    val timestamp: Long,
+    val path: String? = null
+)
+
+data class FileItem(
+    val name: String,
+    val path: String,
+    val size: Long,
+    val isDirectory: Boolean,
+    val isImage: Boolean
+)
+
+data class NotificationItem(
+    val packageName: String,
+    val appLabel: String,
+    val title: String,
+    val text: String,
+    val time: Long,
+    val iconB64: String?
+)
 
 class NearLinkService : Service() {
 
@@ -70,6 +113,8 @@ class NearLinkService : Service() {
         const val ACTION_SEND_CLIPBOARD = "com.nearlink.SEND_CLIPBOARD"
         const val ACTION_SEND_FILE = "com.nearlink.SEND_FILE"
         const val ACTION_START_PROJECTION = "com.nearlink.START_PROJECTION"
+        const val ACTION_CAPTURE_SCREENSHOT = "com.nearlink.CAPTURE_SCREENSHOT"
+        const val ACTION_PING_PC = "com.nearlink.PING_PC"
         const val EXTRA_HOST = "host"
         const val EXTRA_PIN = "pin"
         const val EXTRA_FILE_URI = "file_uri"
@@ -81,11 +126,14 @@ class NearLinkService : Service() {
         private const val KEY_PC_NAME = "pc_name"
         private const val KEY_PC_HOST = "pc_host"
         private const val KEY_AUTH_TOKEN = "auth_token"
+        private const val KEY_CERT_FP = "server_cert_fp"
+        private const val KEY_MUTED_APPS = "muted_apps"
+        private const val CHUNK_SIZE = 512 * 1024
 
         private const val CHANNEL_ID = "nearlink_service"
         private const val NOTIF_ID = 1001
         private const val DISCOVERY_UDP_PORT = 49152
-        private const val CONTROL_TCP_PORT = 49153
+        const val CONTROL_TCP_PORT = 49153
 
         @Volatile
         var isConnected = false
@@ -116,12 +164,107 @@ class NearLinkService : Service() {
             private set
 
         @Volatile
-        private var instance: NearLinkService? = null
+        var instance: NearLinkService? = null
 
         var onStateChanged: (() -> Unit)? = null
 
+        private const val MAX_TRANSFER_HISTORY = 100
+        private val transferHistory = ConcurrentLinkedDeque<TransferRecord>()
+
+        private var screenshotImageReader: ImageReader? = null
+        private var screenshotResultCode = 0
+        private var screenshotResultData: Intent? = null
+
+        fun addTransferRecord(name: String, size: Long, direction: String, status: String, path: String? = null) {
+            val rec = TransferRecord(name, size, direction, status, System.currentTimeMillis(), path)
+            transferHistory.addFirst(rec)
+            while (transferHistory.size > MAX_TRANSFER_HISTORY) transferHistory.removeLast()
+        }
+
+        fun getTransferHistory(): List<TransferRecord> = transferHistory.toList()
+
+        fun getPairingQrData(context: Context): String {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val host = prefs.getString(KEY_PC_HOST, "")
+            val token = prefs.getString(KEY_AUTH_TOKEN, "")
+            return "nearlink://pair?host=${host.orEmpty()}&port=$CONTROL_TCP_PORT&token=${token.orEmpty()}&name=${URLEncoder.encode(Build.MODEL, Charsets.UTF_8.name())}"
+        }
+
+        fun pingPc(host: String, port: Int): Long? {
+            return runCatching {
+                val start = System.currentTimeMillis()
+                Socket().use { sock ->
+                    sock.connect(InetSocketAddress(host, port), 3000)
+                }
+                System.currentTimeMillis() - start
+            }.getOrNull()
+        }
+
+        fun listFilesInDir(dirPath: String?): List<FileItem> {
+            val dir = File(dirPath ?: Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).absolutePath)
+            if (!dir.exists() || !dir.isDirectory) return emptyList()
+            return dir.listFiles()?.map { f ->
+                FileItem(
+                    name = f.name,
+                    path = f.absolutePath,
+                    size = f.length(),
+                    isDirectory = f.isDirectory,
+                    isImage = f.name.lowercase().endsWith(".jpg") ||
+                        f.name.lowercase().endsWith(".jpeg") ||
+                        f.name.lowercase().endsWith(".png") ||
+                        f.name.lowercase().endsWith(".webp")
+                )
+            } ?: emptyList()
+        }
+
+        fun getRecentNotifications(): List<NotificationItem> =
+            NearLinkNotificationListener.recentNotifications()
+
         fun sendIfConnected(json: JSONObject) {
             instance?.enqueueSend(json)
+        }
+
+        fun isPackageMuted(context: Context, pkg: String): Boolean {
+            if (pkg.isBlank()) return false
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val raw = prefs.getString(KEY_MUTED_APPS, null) ?: return false
+            return raw.split('\n').any { it.equals(pkg, ignoreCase = true) }
+        }
+
+        fun setMutedApps(context: Context, packages: List<String>) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit().putString(KEY_MUTED_APPS, packages.distinct().joinToString("\n")).apply()
+        }
+
+        fun mutedApps(context: Context): List<String> {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            return (prefs.getString(KEY_MUTED_APPS, null) ?: "").split('\n').filter { it.isNotBlank() }
+        }
+
+        /** Extracts Now Playing metadata from a transport notification and mirrors it to the PC. */
+        fun emitMediaState(extras: android.os.Bundle, title: String, text: String) {
+            val artist = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()
+                ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+            val album = extras.getCharSequence(Notification.EXTRA_INFO_TEXT)?.toString().orEmpty()
+            val art = extras.getParcelable<Bitmap>(Notification.EXTRA_LARGE_ICON_BIG)
+                ?: extras.getParcelable<Bitmap>(Notification.EXTRA_LARGE_ICON)
+            val playing = extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, true)
+            val msg = JSONObject().apply {
+                put("type", "media_state")
+                put("mediaTitle", title)
+                put("mediaArtist", artist)
+                put("mediaAlbum", album)
+                put("mediaIsPlaying", playing)
+                if (art != null) {
+                    try {
+                        val baos = ByteArrayOutputStream()
+                        art.compress(Bitmap.CompressFormat.JPEG, 80, baos)
+                        put("mediaArtBase64", Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP))
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            sendIfConnected(msg)
         }
     }
 
@@ -141,7 +284,16 @@ class NearLinkService : Service() {
     private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
+    private var screenshotImageReader: ImageReader? = null
     private var lastFrameMs: Long = 0L
+    private var ringtone: Ringtone? = null
+    private var camera: Camera? = null
+    private var clipboardListener: ClipboardManager.OnPrimaryClipChangedListener? = null
+    private var lastClipboardText: String? = null
+    private var clipboardWatchEnabled = true
+    private val inboundChunks = HashMap<String, File>()
+    private var tlsEnabled = true
+    private var batteryReceiver: BroadcastReceiver? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -159,6 +311,8 @@ class NearLinkService : Service() {
         startDiscoveryListener()
         startAutoReconnectLoop()
         registerCallStateListener()
+        startClipboardWatcher()
+        registerBatteryReceiver()
         if (!savedHost.isNullOrBlank() && !savedToken.isNullOrBlank()) {
             connectWithToken(savedHost, savedToken)
         }
@@ -197,6 +351,18 @@ class NearLinkService : Service() {
                     beginMediaProjection(code, data)
                 }
             }
+            ACTION_CAPTURE_SCREENSHOT -> {
+                val code = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
+                @Suppress("DEPRECATION")
+                val data = intent.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
+                if (data != null) captureSingleScreenshot(code, data)
+            }
+            ACTION_PING_PC -> {
+                val host = intent.getStringExtra(EXTRA_HOST).orEmpty()
+                val port = intent.getIntExtra("port", CONTROL_TCP_PORT)
+                val latency = pingPc(host, port)
+                updateStatus(if (latency != null) "Ping $host: ${latency}ms" else "Ping $host: failed", isConnected)
+            }
         }
         return START_STICKY
     }
@@ -207,7 +373,13 @@ class NearLinkService : Service() {
         discoveryRunning.set(false)
         reconnectRunning.set(false)
         stopScreenStream()
+        stopRingtone()
+        stopClipboardWatcher()
+        releaseCamera()
+        inboundChunks.values.forEach { runCatching { it.delete() } }
+        inboundChunks.clear()
         unregisterCallStateListener()
+        unregisterBatteryReceiver()
         disconnect()
         ioExecutor.shutdownNow()
         sendExecutor.shutdownNow()
@@ -221,7 +393,7 @@ class NearLinkService : Service() {
             while (reconnectRunning.get()) {
                 try {
                     Thread.sleep(3000)
-                    if (!isConnected) {
+                    if (!isConnected && !isConnecting) {
                         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                         val savedHost = prefs.getString(KEY_PC_HOST, null)
                         val savedToken = prefs.getString(KEY_AUTH_TOKEN, null)
@@ -250,14 +422,15 @@ class NearLinkService : Service() {
                             udp.receive(packet)
                             val raw = String(packet.data, 0, packet.length, Charsets.UTF_8)
                             val json = JSONObject(raw)
-                            if (json.optString("type") == "discover" && json.optString("platform") == "windows") {
+                            val plat = json.optString("platform")
+                            if (json.optString("type") == "discover" && (plat == "windows" || plat == "linux")) {
                                 val pcIp = packet.address.hostAddress
                                 val pcId = json.optString("deviceId", "")
                                 discoveredHost = pcIp
                                 val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                                 val savedId = prefs.getString(KEY_PC_ID, null)
                                 val savedToken = prefs.getString(KEY_AUTH_TOKEN, null)
-                                if (!isConnected && pcIp != null && savedId == pcId && !savedToken.isNullOrBlank()) {
+                                if (!isConnected && !isConnecting && pcIp != null && savedId == pcId && !savedToken.isNullOrBlank()) {
                                     prefs.edit().putString(KEY_PC_HOST, pcIp).apply()
                                     connectWithToken(pcIp, savedToken)
                                 }
@@ -275,6 +448,35 @@ class NearLinkService : Service() {
     private fun connectWithPin(host: String, pin: String) = connectInternal(host, pin = pin, authToken = null)
     private fun connectWithToken(host: String, authToken: String) = connectInternal(host, pin = null, authToken = authToken)
 
+    @Volatile private var isConnecting = false
+
+    /** NearLink uses a self-signed certificate on the desktop side, pinned by SHA-256 fingerprint on pairing. */
+    private fun createTlsSocket(allowNewCert: Boolean): SSLSocket {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val pinnedFp = prefs.getString(KEY_CERT_FP, null)
+        val trustPinned = object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+                val cert = chain?.firstOrNull() ?: throw java.security.cert.CertificateException("No server certificate")
+                val fp = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(cert.encoded)
+                    .joinToString("") { "%02x".format(it) }
+                if (allowNewCert || pinnedFp.isNullOrEmpty()) {
+                    prefs.edit().putString(KEY_CERT_FP, fp).apply()
+                } else if (fp != pinnedFp) {
+                    throw java.security.cert.CertificateException("Server certificate fingerprint mismatch")
+                }
+            }
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        }
+        val ctx = SSLContext.getInstance("TLS")
+        ctx.init(null, arrayOf<TrustManager>(trustPinned), java.security.SecureRandom())
+        val factory = ctx.socketFactory
+        val sock = factory.createSocket() as SSLSocket
+        sock.enabledProtocols = arrayOf("TLSv1.2", "TLSv1.3")
+        return sock
+    }
+
     private fun forgetPairedPc() {
         getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
         pairedPcName = null
@@ -283,16 +485,19 @@ class NearLinkService : Service() {
     }
 
     private fun connectInternal(host: String, pin: String?, authToken: String?) {
-        disconnectInternal()
+        if (isConnecting && pin == null) return
+        isConnecting = true
         ioExecutor.execute {
             disconnectInternal()
             Log.i("NearLink", "Connecting to $host (pin=${pin != null}, token=${authToken != null})")
             updateStatus("Connecting to $host...", false)
             try {
-                val sock = Socket()
+                val sock = createTlsSocket(allowNewCert = pin != null)
                 sock.connect(InetSocketAddress(host, CONTROL_TCP_PORT), 5000)
                 sock.tcpNoDelay = true
                 sock.soTimeout = 15000
+                sock.startHandshake()
+                tlsEnabled = true
                 val out = DataOutputStream(sock.getOutputStream())
                 val inp = DataInputStream(sock.getInputStream())
 
@@ -335,6 +540,8 @@ class NearLinkService : Service() {
 
                 socket = sock
                 outputStream = out
+                sock.soTimeout = 20000
+                isConnecting = false
                 Log.i("NearLink", "Connected to $pcName ($host)")
                 updateStatus("Connected to $pcName", true)
                 sendDeviceStatus()
@@ -342,12 +549,18 @@ class NearLinkService : Service() {
 
                 while (true) {
                     val msg = readFrame(inp) ?: break
-                    handleIncoming(msg)
+                    if (msg.optString("type") == "file_chunk") {
+                        val raw = readRawChunk(inp, msg.optInt("length", 0)) ?: break
+                        handleIncoming(msg, raw)
+                    } else {
+                        handleIncoming(msg, null)
+                    }
                 }
             } catch (e: Exception) {
                 Log.e("NearLink", "Connection error: ${e.message}", e)
                 updateStatus("Disconnected: ${e.message}", false)
             } finally {
+                isConnecting = false
                 disconnectInternal()
             }
         }
@@ -380,7 +593,7 @@ class NearLinkService : Service() {
         }
     }
 
-    private fun handleIncoming(msg: JSONObject) {
+    private fun handleIncoming(msg: JSONObject, raw: ByteArray? = null) {
         when (msg.optString("type")) {
             "set_mode" -> {
                 applyModes(msg.optString("ringerMode", "normal"), msg.optBoolean("dndEnabled", false))
@@ -398,22 +611,44 @@ class NearLinkService : Service() {
                 if (id.isNotEmpty()) NearLinkNotificationListener.dismiss(id)
             }
             "media_command" -> handleMediaCommand(msg.optString("action"))
+            "set_volume" -> setMediaVolume(msg.optInt("volume", -1))
             "clipboard_sync" -> {
                 val text = msg.optString("text", "")
+                lastClipboardText = text
                 mainHandler.post {
                     val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     cm.setPrimaryClip(ClipData.newPlainText("NearLink", text))
                 }
             }
+            "clipboard_watch" -> clipboardWatchEnabled = msg.optBoolean("enabled", true)
+            "set_muted_apps" -> {
+                val arr = msg.optJSONArray("mutedApps")
+                val list = ArrayList<String>()
+                if (arr != null) for (i in 0 until arr.length()) list.add(arr.optString(i))
+                setMutedApps(this, list)
+            }
+            "ring_phone" -> ringPhone(
+                (msg.optInt("seconds", 0).takeIf { it > 0 }
+                    ?: (msg.optLong("durationMs", 12000L) / 1000L).toInt())
+            )
+            "ping_pc" -> {
+                val host = msg.optString("host", "")
+                val port = msg.optInt("port", CONTROL_TCP_PORT)
+                val latency = pingPc(host, port)
+                updateStatus(if (latency != null) "Ping $host: ${latency}ms" else "Ping $host: failed", isConnected)
+            }
             // Phase 2: Files & Photos
             "file_transfer" -> saveReceivedFile(msg.optString("fileName"), msg.optString("base64Data"))
+            "file_chunk" -> receiveFileChunk(msg, raw)
             "photos_request" -> sendRecentPhotos(msg.optInt("limit", 24))
             "photo_full_request" -> sendFullPhoto(msg.optString("id"))
+            "camera_capture" -> captureCameraPhoto()
             // Phase 3: SMS & Calls
             "sms_threads_request" -> sendSmsThreads()
             "sms_send" -> sendSms(msg.optString("address"), msg.optString("body"))
             "call_log_request" -> sendCallLog()
             "call_action" -> handleCallAction(msg.optString("action"), msg.optString("number"))
+            "contacts_request" -> sendContacts()
             // Phase 4: Apps & In-App Screen Streaming
             "apps_request" -> sendInstalledApps()
             "screen_stream_start" -> startScreenStream(msg.optString("packageName"))
@@ -528,6 +763,65 @@ class NearLinkService : Service() {
         }
     }
 
+    fun captureSingleScreenshot(resultCode: Int, data: Intent) {
+        sendExecutor.execute {
+            try {
+                val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                val proj = mgr.getMediaProjection(resultCode, data) ?: return@execute
+                val dm = resources.displayMetrics
+                val width = 720
+                val height = (width * dm.heightPixels / dm.widthPixels.coerceAtLeast(1)).coerceIn(720, 1440)
+                val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 1)
+                var captured = false
+                reader.setOnImageAvailableListener({ r ->
+                    if (captured) return@setOnImageAvailableListener
+                    val img = r.acquireLatestImage() ?: return@setOnImageAvailableListener
+                    captured = true
+                    try {
+                        val plane = img.planes[0]
+                        val buffer = plane.buffer
+                        val pixelStride = plane.pixelStride
+                        val rowStride = plane.rowStride
+                        val rowPadding = rowStride - pixelStride * width
+                        val rawBmp = Bitmap.createBitmap(width + rowPadding / pixelStride, height, Bitmap.Config.ARGB_8888)
+                        rawBmp.copyPixelsFromBuffer(buffer)
+                        val cropped = if (rowPadding > 0) Bitmap.createBitmap(rawBmp, 0, 0, width, height) else rawBmp
+                        val baos = ByteArrayOutputStream()
+                        cropped.compress(Bitmap.CompressFormat.JPEG, 85, baos)
+                        if (cropped !== rawBmp) cropped.recycle()
+                        rawBmp.recycle()
+                        val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                        mainHandler.post {
+                            enqueueSend(JSONObject().apply {
+                                put("type", "screenshot_captured")
+                                put("base64Data", b64)
+                                put("width", width)
+                                put("height", height)
+                            })
+                        }
+                    } catch (_: Exception) {
+                    } finally {
+                        img.close()
+                        try { proj.stop() } catch (_: Exception) {}
+                        reader.close()
+                    }
+                }, mainHandler)
+
+                proj.createVirtualDisplay(
+                    "NearLinkScreenshot",
+                    width,
+                    height,
+                    dm.densityDpi,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                    reader.surface,
+                    null,
+                    mainHandler
+                )
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     private fun stopScreenStream() {
         try {
             virtualDisplay?.release()
@@ -571,29 +865,76 @@ class NearLinkService : Service() {
         if (fileName.isBlank() || base64Data.isBlank()) return
         try {
             val bytes = Base64.decode(base64Data, Base64.DEFAULT)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-                    put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/NearLink")
-                }
-                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                if (uri != null) {
-                    contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-                }
-            } else {
-                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "NearLink")
-                dir.mkdirs()
-                File(dir, File(fileName).name).writeBytes(bytes)
+            writeToDownloads(fileName, bytes)
+            addTransferRecord(fileName, bytes.size.toLong(), "Receiving", "completed")
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun writeToDownloads(fileName: String, bytes: ByteArray) =
+        writeStreamToDownloads(fileName) { out -> out.write(bytes) }
+
+    private fun writeFileToDownloads(fileName: String, sourceFile: File) =
+        writeStreamToDownloads(fileName) { out ->
+            sourceFile.inputStream().use { inp -> inp.copyTo(out) }
+        }
+
+    private fun writeStreamToDownloads(fileName: String, writer: (java.io.OutputStream) -> Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/NearLink")
+            }
+            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            if (uri != null) {
+                contentResolver.openOutputStream(uri)?.use(writer)
+            }
+        } else {
+            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "NearLink")
+            dir.mkdirs()
+            File(dir, File(fileName).name).outputStream().use(writer)
+        }
+    }
+
+    /**
+     * Streams a file to the PC using raw binary chunks. The JSON frame announces the byte length and
+     * the bytes follow immediately, so nothing is base64-inflated and memory stays bounded.
+     */
+    private fun receiveFileChunk(msg: JSONObject, raw: ByteArray?) {
+        if (raw == null) return
+        val transferId = msg.optString("transferId")
+        val fileName = msg.optString("fileName")
+        val seq = msg.optInt("seq", 0)
+        val total = msg.optInt("totalChunks", 1)
+        if (transferId.isBlank() || fileName.isBlank()) return
+        try {
+            if (seq == 0) {
+                val tmp = File(cacheDir, "nearlink_rx_${transferId.hashCode()}.part")
+                if (tmp.exists()) tmp.delete()
+                inboundChunks[transferId] = tmp
+            }
+            val tmp = inboundChunks[transferId] ?: return
+            tmp.appendBytes(raw)
+            val progress = if (total > 0) ((seq + 1).toFloat() / total).coerceIn(0f, 1f) else 0.5f
+            updateTransferProgress(fileName, "Receiving", progress)
+            if (seq + 1 >= total) {
+                val size = tmp.length()
+                writeFileToDownloads(fileName, tmp)
+                tmp.delete()
+                inboundChunks.remove(transferId)
+                addTransferRecord(fileName, size, "Received", "Done")
+                mainHandler.postDelayed({ clearTransferProgress() }, 1000)
             }
         } catch (_: Exception) {
+            inboundChunks.remove(transferId)?.delete()
         }
     }
 
     private fun sendFileUri(uri: Uri) {
         sendExecutor.execute {
+            var name = "file.bin"
+            var totalSize = -1L
             try {
-                var name = "file.bin"
-                var totalSize = -1L
                 contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
                     if (c.moveToFirst()) {
                         name = c.getString(0) ?: name
@@ -602,35 +943,84 @@ class NearLinkService : Service() {
                 }
                 updateTransferProgress(name, "Sending", 0.05f)
                 val input = contentResolver.openInputStream(uri) ?: return@execute
-                val baos = ByteArrayOutputStream()
-                val buf = ByteArray(65536)
-                var readTotal = 0L
+                val transferId = "${System.currentTimeMillis()}-${name.hashCode()}"
+                val totalChunks = if (totalSize > 0) ((totalSize + CHUNK_SIZE - 1) / CHUNK_SIZE).toInt() else 0
+                val out = outputStream ?: return@execute
                 input.use {
+                    val buf = ByteArray(CHUNK_SIZE)
+                    var seq = 0
+                    var readTotal = 0L
                     while (true) {
                         val n = it.read(buf)
                         if (n <= 0) break
-                        baos.write(buf, 0, n)
+                        writeChunkFrame(out, transferId, name, seq, totalChunks, buf, n)
                         readTotal += n
-                        if (totalSize > 0) {
-                            updateTransferProgress(name, "Sending", (readTotal.toFloat() / totalSize * 0.7f).coerceIn(0.05f, 0.7f))
-                        }
+                        seq++
+                        val estimatedTotal = if (totalChunks > 0) totalChunks else seq + 1
+                        updateTransferProgress(name, "Sending", (seq.toFloat() / estimatedTotal * 0.95f).coerceIn(0.05f, 0.95f))
                     }
                 }
-                val bytes = baos.toByteArray()
-                updateTransferProgress(name, "Sending", 0.85f)
-                val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-                val out = outputStream ?: return@execute
-                writeFrame(out, JSONObject().apply {
-                    put("type", "file_transfer")
-                    put("fileName", name)
-                    put("base64Data", b64)
-                })
                 updateTransferProgress(name, "Sending", 1.0f)
+                addTransferRecord(name, totalSize.coerceAtLeast(0), "Sending", "completed")
+                mainHandler.postDelayed({ clearTransferProgress() }, 1200)
+            } catch (_: Exception) {
+                addTransferRecord(name, 0, "Sending", "failed")
+                clearTransferProgress()
+            }
+        }
+    }
+
+    fun sendFileByPath(path: String) {
+        sendExecutor.execute {
+            try {
+                val file = File(path)
+                val name = file.name
+                val totalSize = file.length()
+                updateTransferProgress(name, "Sending", 0.05f)
+                val transferId = "${System.currentTimeMillis()}-${name.hashCode()}"
+                val totalChunks = ((totalSize + CHUNK_SIZE - 1) / CHUNK_SIZE).toInt()
+                val out = outputStream ?: return@execute
+                file.inputStream().use { input ->
+                    val buf = ByteArray(CHUNK_SIZE)
+                    var seq = 0
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        writeChunkFrame(out, transferId, name, seq, totalChunks, buf, n)
+                        seq++
+                        val estimatedTotal = if (totalChunks > 0) totalChunks else seq + 1
+                        updateTransferProgress(name, "Sending", (seq.toFloat() / estimatedTotal * 0.95f).coerceIn(0.05f, 0.95f))
+                    }
+                }
+                updateTransferProgress(name, "Sending", 1.0f)
+                addTransferRecord(name, totalSize, "Sending", "completed", path)
                 mainHandler.postDelayed({ clearTransferProgress() }, 1200)
             } catch (_: Exception) {
                 clearTransferProgress()
             }
         }
+    }
+
+    private fun writeChunkFrame(
+        out: DataOutputStream,
+        transferId: String,
+        fileName: String,
+        seq: Int,
+        totalChunks: Int,
+        data: ByteArray,
+        length: Int
+    ) {
+        val meta = JSONObject().apply {
+            put("type", "file_chunk")
+            put("transferId", transferId)
+            put("fileName", fileName)
+            put("seq", seq)
+            put("totalChunks", totalChunks)
+            put("length", length)
+        }
+        writeFrame(out, meta)
+        out.write(data, 0, length)
+        out.flush()
     }
 
     private fun updateTransferProgress(name: String, direction: String, progress: Float) {
@@ -773,6 +1163,168 @@ class NearLinkService : Service() {
         }
     }
 
+    private fun sendContacts() {
+        sendExecutor.execute {
+            val arr = JSONArray()
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+                try {
+                    val proj = arrayOf(
+                        ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+                        ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                        ContactsContract.CommonDataKinds.Phone.NUMBER
+                    )
+                    contentResolver.query(
+                        ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                        proj,
+                        null,
+                        null,
+                        "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
+                    )?.use { c ->
+                        val seen = HashSet<String>()
+                        var count = 0
+                        while (c.moveToNext() && count < 500) {
+                            val id = c.getString(0) ?: continue
+                            val name = c.getString(1) ?: ""
+                            val number = c.getString(2) ?: ""
+                            if (number.isBlank()) continue
+                            val key = "$id|$number"
+                            if (!seen.add(key)) continue
+                            arr.put(JSONObject().apply {
+                                put("id", id)
+                                put("name", name)
+                                put("number", number.replace(" ", ""))
+                            })
+                            count++
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+            }
+            enqueueSend(JSONObject().apply {
+                put("type", "contacts_response")
+                put("contacts", arr)
+            })
+        }
+    }
+
+    private fun ringPhone(seconds: Int) {
+        mainHandler.post {
+            try {
+                stopRingtone()
+                val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                val previous = am.getStreamVolume(AudioManager.STREAM_ALARM)
+                am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
+                val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                val tone = RingtoneManager.getRingtone(this, uri)
+                tone.audioAttributes = android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                tone.play()
+                ringtone = tone
+                mainHandler.postDelayed({
+                    stopRingtone()
+                    runCatching { am.setStreamVolume(AudioManager.STREAM_ALARM, previous, 0) }
+                }, (seconds.coerceIn(1, 60)) * 1000L)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun stopRingtone() {
+        try {
+            ringtone?.stop()
+        } catch (_: Exception) {
+        }
+        ringtone = null
+    }
+
+    private fun setMediaVolume(volume: Int) {
+        if (volume < 0) return
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            val target = (volume.coerceIn(0, 100) * max / 100)
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, target, AudioManager.FLAG_SHOW_UI)
+            sendDeviceStatus()
+        } catch (_: Exception) {
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun captureCameraPhoto() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return
+        releaseCamera()
+        try {
+            val cam = Camera.open(0)
+            camera = cam
+            val texture = SurfaceTexture(0)
+            cam.setPreviewTexture(texture)
+            cam.startPreview()
+            cam.takePicture(null, null) { data, _ ->
+                try {
+                    if (data != null && data.isNotEmpty()) {
+                        val b64 = Base64.encodeToString(data, Base64.NO_WRAP)
+                        enqueueSend(JSONObject().apply {
+                            put("type", "camera_response")
+                            put("fileName", "camera_${System.currentTimeMillis()}.jpg")
+                            put("base64Data", b64)
+                        })
+                    }
+                } catch (_: Exception) {
+                } finally {
+                    releaseCamera()
+                }
+            }
+        } catch (_: Exception) {
+            releaseCamera()
+        }
+    }
+
+    private fun releaseCamera() {
+        try {
+            camera?.stopPreview()
+        } catch (_: Exception) {
+        }
+        try {
+            camera?.release()
+        } catch (_: Exception) {
+        }
+        camera = null
+    }
+
+    private fun startClipboardWatcher() {
+        try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val listener = ClipboardManager.OnPrimaryClipChangedListener {
+                if (!clipboardWatchEnabled || !isConnected) return@OnPrimaryClipChangedListener
+                try {
+                    val text = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString() ?: return@OnPrimaryClipChangedListener
+                    if (text.isBlank() || text == lastClipboardText) return@OnPrimaryClipChangedListener
+                    lastClipboardText = text
+                    enqueueSend(JSONObject().apply {
+                        put("type", "clipboard_sync")
+                        put("text", text)
+                    })
+                } catch (_: Exception) {
+                }
+            }
+            clipboardListener = listener
+            cm.addPrimaryClipChangedListener(listener)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun stopClipboardWatcher() {
+        try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboardListener?.let { cm.removePrimaryClipChangedListener(it) }
+        } catch (_: Exception) {
+        }
+        clipboardListener = null
+    }
+
     private fun sendCallLog() {
         sendExecutor.execute {
             val arr = JSONArray()
@@ -799,9 +1351,12 @@ class NearLinkService : Service() {
                                 CallLog.Calls.REJECTED_TYPE -> "Declined"
                                 else -> "Call"
                             }
+                            val rawNumber = c.getString(0).orEmpty()
+                            val cachedName = c.getString(1).orEmpty()
+                            val resolvedName = if (cachedName.isNotBlank()) cachedName else if (rawNumber.isNotBlank()) lookupContactName(rawNumber) else ""
                             arr.put(JSONObject().apply {
-                                put("number", c.getString(0) ?: "Unknown")
-                                put("callerName", c.getString(1) ?: "")
+                                put("number", if (rawNumber.isNotBlank()) rawNumber else "Unknown")
+                                put("callerName", resolvedName)
                                 put("state", typeStr)
                                 put("timestamp", c.getLong(3))
                             })
@@ -887,17 +1442,64 @@ class NearLinkService : Service() {
         telephonyCallback = null
     }
 
+    private fun registerBatteryReceiver() {
+        batteryReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action == Intent.ACTION_BATTERY_CHANGED) {
+                    sendDeviceStatus()
+                }
+            }
+        }
+        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(batteryReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(batteryReceiver, filter)
+        }
+    }
+
+    private fun unregisterBatteryReceiver() {
+        batteryReceiver?.let {
+            try {
+                unregisterReceiver(it)
+            } catch (_: Exception) {
+            }
+        }
+        batteryReceiver = null
+    }
+
     private fun emitCallState(state: Int, number: String) {
         val stateName = when (state) {
             TelephonyManager.CALL_STATE_RINGING -> "ringing"
             TelephonyManager.CALL_STATE_OFFHOOK -> "offhook"
             else -> "idle"
         }
+        val callerName = if (number.isNotBlank()) lookupContactName(number) else ""
         enqueueSend(JSONObject().apply {
             put("type", "call_event")
             put("state", stateName)
             put("number", number)
+            put("callerName", callerName)
+            put("timestamp", System.currentTimeMillis())
         })
+        if (state == TelephonyManager.CALL_STATE_IDLE) {
+            mainHandler.postDelayed({ sendCallLog() }, 800)
+        }
+    }
+
+    private fun lookupContactName(number: String): String {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return ""
+        return try {
+            val uri = Uri.withAppendedPath(
+                ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
+                Uri.encode(number)
+            )
+            contentResolver.query(uri, arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) ?: "" else ""
+            } ?: ""
+        } catch (_: Exception) {
+            ""
+        }
     }
 
     private fun sendInstalledApps() {
@@ -912,12 +1514,13 @@ class NearLinkService : Service() {
                     if (seen.add(pkg)) {
                         val iconB64 = try {
                             val d = ri.loadIcon(packageManager)
-                            val bmp = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
+                            val size = 96
+                            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
                             val c = android.graphics.Canvas(bmp)
-                            d.setBounds(0, 0, 48, 48)
+                            d.setBounds(0, 0, size, size)
                             d.draw(c)
                             val baos = ByteArrayOutputStream()
-                            bmp.compress(Bitmap.CompressFormat.PNG, 85, baos)
+                            bmp.compress(Bitmap.CompressFormat.PNG, 100, baos)
                             Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
                         } catch (_: Exception) {
                             ""
@@ -1016,12 +1619,16 @@ class NearLinkService : Service() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val dnd = nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
 
+        val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val volPercent = am.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / maxVol
+
         enqueueSend(JSONObject().apply {
             put("type", "device_status")
             put("batteryPercent", battery)
             put("isCharging", charging)
             put("ringerMode", ringer)
             put("dndEnabled", dnd)
+            put("volume", volPercent)
         })
     }
 
@@ -1071,6 +1678,17 @@ class NearLinkService : Service() {
             mainHandler.postDelayed({ clearTransferProgress() }, 1000)
         }
         return JSONObject(String(payload, Charsets.UTF_8))
+    }
+
+    private fun readRawChunk(inp: DataInputStream, length: Int): ByteArray? {
+        if (length <= 0 || length > 8 * 1024 * 1024) return null
+        return try {
+            val data = ByteArray(length)
+            inp.readFully(data)
+            data
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun updateStatus(text: String, connected: Boolean) {

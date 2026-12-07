@@ -32,6 +32,7 @@ public partial class NotificationPopupWindow : Window
         if (item.AppIconBitmap is not null)
         {
             AppIconImg.Source = item.AppIconBitmap;
+            AppInitialBadge.IsVisible = false;
         }
         ReplyRow.IsVisible = item.CanReply;
 

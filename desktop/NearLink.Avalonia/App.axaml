@@ -2,6 +2,40 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="NearLink.Avalonia.App"
              RequestedThemeVariant="Dark">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="Window.Background" Color="#0E1116" />
+                    <SolidColorBrush x:Key="Pane.Background" Color="#141820" />
+                    <SolidColorBrush x:Key="Elevated.Background" Color="#1B202B" />
+                    <SolidColorBrush x:Key="Card.Background" Color="#161A22" />
+                    <SolidColorBrush x:Key="Hero.Overlay" Color="#B8161A22" />
+                    <SolidColorBrush x:Key="Media.Overlay" Color="#99131720" />
+                    <SolidColorBrush x:Key="Card.Border" Color="#2A3140" />
+                    <SolidColorBrush x:Key="Chip.Background" Color="#1E2430" />
+                    <SolidColorBrush x:Key="Text.Primary" Color="#F3F4F6" />
+                    <SolidColorBrush x:Key="Text.Secondary" Color="#9CA3AF" />
+                    <SolidColorBrush x:Key="Text.Tertiary" Color="#6B7280" />
+                    <SolidColorBrush x:Key="Accent" Color="#4F8CFF" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="Window.Background" Color="#F6F8FC" />
+                    <SolidColorBrush x:Key="Pane.Background" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="Elevated.Background" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="Card.Background" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="Hero.Overlay" Color="#CCFFFFFF" />
+                    <SolidColorBrush x:Key="Media.Overlay" Color="#CCF6F8FC" />
+                    <SolidColorBrush x:Key="Card.Border" Color="#D5DBE4" />
+                    <SolidColorBrush x:Key="Chip.Background" Color="#EDF1F7" />
+                    <SolidColorBrush x:Key="Text.Primary" Color="#11161D" />
+                    <SolidColorBrush x:Key="Text.Secondary" Color="#5B6472" />
+                    <SolidColorBrush x:Key="Text.Tertiary" Color="#8A93A0" />
+                    <SolidColorBrush x:Key="Accent" Color="#4F8CFF" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+        </ResourceDictionary>
+    </Application.Resources>
     <Application.Styles>
         <FluentTheme />
     </Application.Styles>

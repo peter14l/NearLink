@@ -2,10 +2,13 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using NearLink.Avalonia.Models;
 using NearLink.Avalonia.Services;
@@ -23,23 +26,38 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<FileTransferItem> _files = new();
     private readonly List<AndroidAppItem> _allApps = new();
     private readonly ObservableCollection<AndroidAppItem> _visibleApps = new();
+    private readonly List<ContactItem> _allContacts = new();
+    private readonly ObservableCollection<ContactItem> _visibleContacts = new();
+    private readonly ObservableCollection<ClipboardHistoryItem> _clipboardHistory = new();
     private readonly Dictionary<string, Bitmap> _iconCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _mutedApps = new(StringComparer.OrdinalIgnoreCase);
 
     private string _currentRingerMode = "normal";
     private bool _suppressDndEvent;
     private double _photoTileWidth = 165;
     private double _photoThumbHeight = 120;
     private int _photoLimit = 120;
+    private bool _suppressVolumeSlider;
+    private int _lastSentVolume = -1;
+    private bool _clipboardWatchEnabled = true;
+    private string _lastClipboardText = string.Empty;
+    private DispatcherTimer? _clipboardTimer;
 
     public MainWindow()
     {
         InitializeComponent();
+        this.Icon = new WindowIcon(new Bitmap("avares://NearLink/app_icon.png"));
         NotificationsList.ItemsSource = _visibleNotifications;
         SmsList.ItemsSource = _smsMessages;
         CallHistoryList.ItemsSource = _callHistory;
         PhotosGrid.ItemsSource = _photos;
         FilesList.ItemsSource = _files;
         AppsList.ItemsSource = _visibleApps;
+        ContactsList.ItemsSource = _visibleContacts;
+        ClipboardHistoryList.ItemsSource = _clipboardHistory;
+
+        AddHandler(DragDrop.DragOverEvent, OnWindowDragOver);
+        AddHandler(DragDrop.DropEvent, OnWindowDrop);
 
         Opened += OnOpened;
         Closed += OnClosed;
@@ -62,16 +80,27 @@ public partial class MainWindow : Window
         _server.CallLogReceived += calls => Dispatcher.UIThread.Post(() => LoadCallLog(calls));
         _server.CallEventReceived += ev => Dispatcher.UIThread.Post(() => HandleCallEvent(ev));
         _server.AppsReceived += apps => Dispatcher.UIThread.Post(() => LoadApps(apps));
+        _server.ContactsReceived += contacts => Dispatcher.UIThread.Post(() => LoadContacts(contacts));
+        _server.MediaStateReceived += media => Dispatcher.UIThread.Post(() => ApplyMediaState(media));
+        _server.CameraPhotoReceived += (name, b64) => Dispatcher.UIThread.Post(() => SaveCameraPhoto(name, b64));
         _server.WallpaperReceived += b64 => Dispatcher.UIThread.Post(() => LoadWallpaper(b64));
         _server.TransferProgress += (name, dir, pct) => Dispatcher.UIThread.Post(() => UpdateTransferCard(name, dir, pct));
         _server.LogMessage += msg => Dispatcher.UIThread.Post(() => StatusLogText.Text = msg);
+
+        _clipboardTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+        _clipboardTimer.Tick += OnClipboardPollTick;
+        _clipboardTimer.Start();
 
         _server.Start();
         UpdateRingerHighlight();
         RefreshNotificationFilter();
     }
 
-    private void OnClosed(object? sender, EventArgs e) => _server.Dispose();
+    private void OnClosed(object? sender, EventArgs e)
+    {
+        _clipboardTimer?.Stop();
+        _server.Dispose();
+    }
 
     private void ApplyStatus(DeviceStatusModel status)
     {
@@ -94,6 +123,14 @@ public partial class MainWindow : Window
         _currentRingerMode = status.RingerMode;
         UpdateRingerHighlight();
 
+        _suppressVolumeSlider = true;
+        if (status.VolumePercent >= 0 && VolumeSlider is not null)
+        {
+            VolumeSlider.Value = status.VolumePercent;
+            _lastSentVolume = status.VolumePercent;
+        }
+        _suppressVolumeSlider = false;
+
         _suppressDndEvent = true;
         BtnDnd.IsChecked = status.DndEnabled;
         _suppressDndEvent = false;
@@ -101,11 +138,26 @@ public partial class MainWindow : Window
 
     private void UpdateRingerHighlight()
     {
-        var activeBg = new SolidColorBrush(Color.FromRgb(79, 140, 255));
-        var normalBg = new SolidColorBrush(Color.FromRgb(35, 42, 56));
+        var activeBg = GetThemeBrush("Accent", Color.FromRgb(79, 140, 255));
+        var normalBg = GetThemeBrush("Chip.Background", Color.FromRgb(35, 42, 56));
+        var normalFg = GetThemeBrush("Text.Primary", Colors.White);
         BtnRingerNormal.Background = _currentRingerMode == "normal" ? activeBg : normalBg;
         BtnRingerVibrate.Background = _currentRingerMode == "vibrate" ? activeBg : normalBg;
         BtnRingerSilent.Background = _currentRingerMode == "silent" ? activeBg : normalBg;
+        BtnRingerNormal.Foreground = _currentRingerMode == "normal" ? Brushes.White : normalFg;
+        BtnRingerVibrate.Foreground = _currentRingerMode == "vibrate" ? Brushes.White : normalFg;
+        BtnRingerSilent.Foreground = _currentRingerMode == "silent" ? Brushes.White : normalFg;
+    }
+
+    private IBrush GetThemeBrush(string key, Color fallback)
+    {
+        if (global::Avalonia.Application.Current is { } app &&
+            app.TryGetResource(key, app.ActualThemeVariant, out var res) &&
+            res is IBrush brush)
+        {
+            return brush;
+        }
+        return new SolidColorBrush(fallback);
     }
 
     private void AddOrUpdateNotification(NotificationItem item)
@@ -127,6 +179,9 @@ public partial class MainWindow : Window
             }
         }
 
+        var existing = _allNotifications.FirstOrDefault(n => n.Id == item.Id);
+        bool isDuplicateContent = existing is not null && existing.Title == item.Title && existing.Text == item.Text;
+
         _allNotifications.RemoveAll(n => n.Id == item.Id);
         _allNotifications.Insert(0, item);
         if (_allNotifications.Count > 100)
@@ -135,7 +190,7 @@ public partial class MainWindow : Window
         }
         RefreshNotificationFilter();
 
-        if (!IsActive)
+        if (!isDuplicateContent && !IsActive)
         {
             var popup = new NotificationPopupWindow(
                 item,
@@ -154,7 +209,9 @@ public partial class MainWindow : Window
         var bmp = DecodeBitmap(base64Data);
         if (bmp is not null)
         {
+            var old = PhoneWallpaperImage.Source as IDisposable;
             PhoneWallpaperImage.Source = bmp;
+            old?.Dispose();
         }
     }
 
@@ -204,7 +261,7 @@ public partial class MainWindow : Window
     private async void OnNavSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (NotificationsView is null || MessagesView is null || CallsView is null ||
-            PhotosView is null || FilesView is null || AppsView is null)
+            PhotosView is null || FilesView is null || AppsView is null || ClipboardView is null)
         {
             return;
         }
@@ -219,14 +276,22 @@ public partial class MainWindow : Window
         PhotosView.IsVisible = tag == "photos";
         FilesView.IsVisible = tag == "files";
         AppsView.IsVisible = tag == "apps";
+        ClipboardView.IsVisible = tag == "clipboard";
 
         if (tag == "messages" && _smsMessages.Count == 0)
         {
             await _server.RequestSmsThreadsAsync();
         }
-        else if (tag == "calls" && _callHistory.Count == 0)
+        else if (tag == "calls")
         {
-            await _server.RequestCallLogAsync();
+            if (_callHistory.Count == 0)
+            {
+                await _server.RequestCallLogAsync();
+            }
+            if (_allContacts.Count == 0)
+            {
+                await _server.RequestContactsAsync();
+            }
         }
         else if (tag == "photos" && _photos.Count == 0)
         {
@@ -240,12 +305,15 @@ public partial class MainWindow : Window
 
     private async void SetDesktopClipboardAsync(string text)
     {
+        if (string.IsNullOrEmpty(text)) return;
+        _lastClipboardText = text;
         var clipboard = GetTopLevel(this)?.Clipboard;
         if (clipboard is not null)
         {
             await clipboard.SetTextAsync(text);
-            StatusLogText.Text = $"Clipboard synced from phone ({text.Length} chars)";
         }
+        AddClipboardHistory(text);
+        StatusLogText.Text = $"Clipboard synced from phone ({text.Length} chars)";
     }
 
     private async void OnCopyPin(object? sender, RoutedEventArgs e)
@@ -319,6 +387,41 @@ public partial class MainWindow : Window
                     break;
                 }
             }
+        }
+    }
+
+    private void OnReplyKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        if (sender is TextBox tb && tb.Parent is Grid grid)
+        {
+            foreach (var child in grid.Children)
+            {
+                if (child is Button btn && btn.Tag is string)
+                {
+                    OnReplyNotification(btn, new RoutedEventArgs());
+                    e.Handled = true;
+                    return;
+                }
+            }
+        }
+    }
+
+    private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.F && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        {
+            SearchBox?.Focus();
+            e.Handled = true;
+        }
+    }
+
+    private void OnToggleTheme(object? sender, RoutedEventArgs e)
+    {
+        RequestedThemeVariant = RequestedThemeVariant == ThemeVariant.Dark ? ThemeVariant.Light : ThemeVariant.Dark;
+        if (ThemeButton is not null)
+        {
+            ThemeButton.Content = $"Theme: {RequestedThemeVariant}";
         }
     }
 
@@ -502,18 +605,21 @@ public partial class MainWindow : Window
         }
     }
 
-    private void HandleCallEvent(CallEventModel ev)
+    private async void HandleCallEvent(CallEventModel ev)
     {
-        _callHistory.Insert(0, ev);
         if (ev.State is "ringing" or "offhook")
         {
             ActiveCallBanner.IsVisible = true;
             ActiveCallStateText.Text = ev.State == "ringing" ? "Incoming Call" : "In Call";
-            ActiveCallCallerText.Text = ev.DisplayCaller;
+            ActiveCallCallerText.Text = string.IsNullOrWhiteSpace(ev.Number) && string.IsNullOrWhiteSpace(ev.CallerName)
+                ? (ev.State == "ringing" ? "Incoming call on phone" : "Call in progress")
+                : ev.DisplayCaller;
         }
         else
         {
             ActiveCallBanner.IsVisible = false;
+            await Task.Delay(700);
+            await _server.RequestCallLogAsync();
         }
     }
 
@@ -556,6 +662,7 @@ public partial class MainWindow : Window
         }
         _allApps.AddRange(apps.OrderBy(a => a.Label, StringComparer.OrdinalIgnoreCase));
         RefreshAppFilter();
+        PopulateMuteAppsList();
         StatusLogText.Text = $"Loaded {_allApps.Count} Android apps";
     }
 
@@ -636,18 +743,323 @@ public partial class MainWindow : Window
         }
         try
         {
+            string scrcpyArgs = BuildScrcpyArgs(pkg);
             Process.Start(new ProcessStartInfo
             {
                 FileName = "scrcpy",
-                Arguments = $"--new-display=720x1440/280 --no-vd-system-decorations --turn-screen-off --audio-source=output --audio-codec=raw --window-width=410 --window-height=820 --start-app={pkg}",
+                Arguments = scrcpyArgs,
                 UseShellExecute = false,
                 CreateNoWindow = true,
             });
-            StatusLogText.Text = $"Streaming {pkg} (screen curtain on)";
+            StatusLogText.Text = $"Streaming {pkg}";
         }
         catch
         {
             StatusLogText.Text = "scrcpy not found — install with: sudo pacman -S scrcpy (Arch) or winget install Genymobile.scrcpy";
         }
+    }
+
+    private async void OnRingPhone(object? sender, RoutedEventArgs e)
+    {
+        await _server.SendRingPhoneAsync(12);
+        StatusLogText.Text = "Ringing phone for 12 seconds";
+    }
+
+    private async void OnVolumeSliderChanged(object? sender, RangeBaseValueChangedEventArgs e)
+    {
+        if (_suppressVolumeSlider) return;
+        int vol = (int)Math.Round(e.NewValue);
+        if (vol == _lastSentVolume) return;
+        _lastSentVolume = vol;
+        await _server.SendSetVolumeAsync(vol);
+    }
+
+    private void ApplyMediaState(MediaStateModel media)
+    {
+        if (NowPlayingTitle is not null)
+        {
+            NowPlayingTitle.Text = string.IsNullOrWhiteSpace(media.Title) ? "Nothing playing" : media.Title;
+        }
+        if (NowPlayingArtist is not null)
+        {
+            NowPlayingArtist.Text = string.IsNullOrWhiteSpace(media.Artist)
+                ? (string.IsNullOrWhiteSpace(media.Album) ? "—" : media.Album)
+                : media.Artist;
+        }
+        if (AlbumArtImage is not null)
+        {
+            var old = AlbumArtImage.Source as IDisposable;
+            AlbumArtImage.Source = !string.IsNullOrEmpty(media.AlbumArtBase64)
+                ? DecodeBitmap(media.AlbumArtBase64)
+                : null;
+            old?.Dispose();
+        }
+    }
+
+    private async void OnClipboardPollTick(object? sender, EventArgs e)
+    {
+        if (!_clipboardWatchEnabled) return;
+        try
+        {
+            var clipboard = GetTopLevel(this)?.Clipboard;
+            if (clipboard is null) return;
+            string? text = await clipboard.GetTextAsync();
+            if (string.IsNullOrWhiteSpace(text) || text == _lastClipboardText) return;
+            _lastClipboardText = text;
+            AddClipboardHistory(text);
+            await _server.SendClipboardAsync(text);
+        }
+        catch
+        {
+        }
+    }
+
+    private void AddClipboardHistory(string text)
+    {
+        _clipboardHistory.Insert(0, new ClipboardHistoryItem { Text = text });
+        while (_clipboardHistory.Count > 10)
+        {
+            _clipboardHistory.RemoveAt(_clipboardHistory.Count - 1);
+        }
+    }
+
+    private async void OnClipboardWatchToggled(object? sender, RoutedEventArgs e)
+    {
+        if (ClipboardWatchToggle is null) return;
+        _clipboardWatchEnabled = ClipboardWatchToggle.IsChecked == true;
+        await _server.SendClipboardWatchAsync(_clipboardWatchEnabled);
+        StatusLogText.Text = _clipboardWatchEnabled ? "Auto clipboard sync enabled" : "Auto clipboard sync paused";
+    }
+
+    private async void OnCopyHistoryItem(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string text)
+        {
+            SetDesktopClipboardAsync(text);
+            await _server.SendClipboardAsync(text);
+        }
+    }
+
+    private async void OnCallsTabClick(object? sender, RoutedEventArgs e)
+    {
+        CallHistoryPanel.IsVisible = true;
+        ContactsPanel.IsVisible = false;
+        CallsTabButton.Background = GetThemeBrush("Accent", Color.FromRgb(79, 140, 255));
+        CallsTabButton.Foreground = Brushes.White;
+        ContactsTabButton.Background = GetThemeBrush("Chip.Background", Color.FromRgb(35, 42, 56));
+        ContactsTabButton.Foreground = GetThemeBrush("Text.Primary", Colors.LightGray);
+        if (_callHistory.Count == 0)
+        {
+            await _server.RequestCallLogAsync();
+        }
+    }
+
+    private async void OnContactsTabClick(object? sender, RoutedEventArgs e)
+    {
+        CallHistoryPanel.IsVisible = false;
+        ContactsPanel.IsVisible = true;
+        ContactsTabButton.Background = GetThemeBrush("Accent", Color.FromRgb(79, 140, 255));
+        ContactsTabButton.Foreground = Brushes.White;
+        CallsTabButton.Background = GetThemeBrush("Chip.Background", Color.FromRgb(35, 42, 56));
+        CallsTabButton.Foreground = GetThemeBrush("Text.Primary", Colors.LightGray);
+        if (_allContacts.Count == 0)
+        {
+            await _server.RequestContactsAsync();
+        }
+    }
+
+    private void LoadContacts(List<ContactItem> contacts)
+    {
+        _allContacts.Clear();
+        _allContacts.AddRange(contacts.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase));
+        RefreshContactsFilter();
+        StatusLogText.Text = $"Loaded {_allContacts.Count} contacts";
+    }
+
+    private void OnContactSearchChanged(object? sender, TextChangedEventArgs e) => RefreshContactsFilter();
+
+    private void RefreshContactsFilter()
+    {
+        string q = ContactSearchBox?.Text?.Trim() ?? string.Empty;
+        _visibleContacts.Clear();
+        foreach (var c in _allContacts)
+        {
+            if (string.IsNullOrEmpty(q) ||
+                c.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                c.Number.Contains(q, StringComparison.OrdinalIgnoreCase))
+            {
+                _visibleContacts.Add(c);
+            }
+        }
+    }
+
+    private async void OnCallContact(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string number && !string.IsNullOrWhiteSpace(number))
+        {
+            DialNumberBox.Text = number;
+            await _server.SendCallActionAsync("dial", number);
+            StatusLogText.Text = $"Calling {number} on phone";
+        }
+    }
+
+    private async void OnCaptureCameraPhoto(object? sender, RoutedEventArgs e)
+    {
+        StatusLogText.Text = "Capturing photo on phone camera...";
+        await _server.RequestCameraCaptureAsync();
+    }
+
+    private void SaveCameraPhoto(string name, string base64)
+    {
+        try
+        {
+            Directory.CreateDirectory(_server.DownloadsFolder);
+            string safeName = string.IsNullOrWhiteSpace(name)
+                ? $"camera_{DateTime.Now:yyyyMMdd_HHmmss}.jpg"
+                : Path.GetFileName(name);
+            string path = Path.Combine(_server.DownloadsFolder, safeName);
+            File.WriteAllBytes(path, Convert.FromBase64String(base64));
+            StatusLogText.Text = $"Saved camera snapshot -> {safeName}";
+        }
+        catch (Exception ex)
+        {
+            StatusLogText.Text = $"Camera save error: {ex.Message}";
+        }
+    }
+
+    private void OnWindowDragOver(object? sender, DragEventArgs e)
+    {
+        e.DragEffects = e.Data.Contains(DataFormats.Files) ? DragDropEffects.Copy : DragDropEffects.None;
+    }
+
+    private async void OnWindowDrop(object? sender, DragEventArgs e)
+    {
+        var items = e.Data.GetFiles();
+        if (items is null) return;
+        foreach (var item in items)
+        {
+            string? path = item.TryGetLocalPath();
+            if (!string.IsNullOrEmpty(path) && File.Exists(path))
+            {
+                await _server.SendFileAsync(path);
+                var info = new FileInfo(path);
+                _files.Insert(0, new FileTransferItem
+                {
+                    FileName = info.Name,
+                    Direction = "Sent",
+                    SizeLabel = NearLinkServer.FormatSize(info.Length),
+                    SavedPath = path,
+                });
+                StatusLogText.Text = $"Sent {info.Name} to phone";
+            }
+        }
+    }
+
+    private void PopulateMuteAppsList()
+    {
+        if (MuteAppsPanel is null) return;
+        MuteAppsPanel.Children.Clear();
+        foreach (var app in _allApps)
+        {
+            MuteAppsPanel.Children.Add(new CheckBox
+            {
+                Content = $"{app.Label} ({app.PackageName})",
+                Tag = app.PackageName,
+                IsChecked = _mutedApps.Contains(app.PackageName),
+            });
+        }
+    }
+
+    private async void OnApplyMuteList(object? sender, RoutedEventArgs e)
+    {
+        if (MuteAppsPanel is null) return;
+        _mutedApps.Clear();
+        foreach (var child in MuteAppsPanel.Children)
+        {
+            if (child is CheckBox cb && cb.IsChecked == true && cb.Tag is string pkg)
+            {
+                _mutedApps.Add(pkg);
+            }
+        }
+        await _server.SendMutedAppsAsync(_mutedApps);
+        StatusLogText.Text = $"Muted {_mutedApps.Count} app(s) from mirroring notifications";
+    }
+
+    private async void OnAdbPair(object? sender, RoutedEventArgs e)
+    {
+        string port = AdbPairPortBox?.Text?.Trim() ?? string.Empty;
+        string code = AdbPairCodeBox?.Text?.Trim() ?? string.Empty;
+        if (string.IsNullOrEmpty(port) || string.IsNullOrEmpty(code) || string.IsNullOrEmpty(_server.PeerIpAddress))
+        {
+            StatusLogText.Text = "Enter pairing port, 6-digit code, and ensure phone is connected";
+            return;
+        }
+        string ip = _server.PeerIpAddress;
+        string output = await Task.Run(() =>
+        {
+            try
+            {
+                using var p = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "adb",
+                    Arguments = $"pair {ip}:{port} {code}",
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                });
+                string stdout = p?.StandardOutput.ReadToEnd() ?? string.Empty;
+                string stderr = p?.StandardError.ReadToEnd() ?? string.Empty;
+                p?.WaitForExit(6000);
+                return string.IsNullOrWhiteSpace(stdout) ? stderr : stdout;
+            }
+            catch (Exception ex)
+            {
+                return ex.Message;
+            }
+        });
+        StatusLogText.Text = $"ADB pair: {output.Trim()}";
+    }
+
+    private string BuildScrcpyArgs(string pkg)
+    {
+        var args = new List<string>();
+        string? disp = (ScrcpyDisplayCombo?.SelectedItem as ComboBoxItem)?.Tag as string;
+        if (disp is not null && disp != "native")
+        {
+            var parts = disp.Split(',');
+            if (parts.Length == 3)
+            {
+                args.Add($"--new-display={parts[0]}");
+                args.Add("--no-vd-system-decorations");
+                args.Add($"--window-width={parts[1]}");
+                args.Add($"--window-height={parts[2]}");
+            }
+        }
+        if (ScrcpyCurtainToggle?.IsChecked == true)
+        {
+            args.Add("--turn-screen-off");
+        }
+        string audio = (ScrcpyAudioCombo?.SelectedItem as ComboBoxItem)?.Tag as string ?? "pc";
+        switch (audio)
+        {
+            case "pc":
+                args.Add("--audio-source=output");
+                args.Add("--audio-codec=raw");
+                break;
+            case "phone":
+            case "off":
+                args.Add("--no-audio");
+                break;
+            case "both":
+                args.Add("--audio-dup");
+                break;
+        }
+        string bitrate = (ScrcpyBitrateCombo?.SelectedItem as ComboBoxItem)?.Tag as string ?? "8M";
+        args.Add($"--video-bit-rate={bitrate}");
+        string fps = (ScrcpyFpsCombo?.SelectedItem as ComboBoxItem)?.Tag as string ?? "60";
+        args.Add($"--max-fps={fps}");
+        args.Add($"--start-app={pkg}");
+        return string.Join(" ", args);
     }
 }

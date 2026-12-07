@@ -4,6 +4,7 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace NearLink_Windows.Models;
@@ -22,6 +23,7 @@ public sealed class DeviceStatusModel
     public string RingerMode { get; set; } = "normal";
     public bool DndEnabled { get; set; }
     public bool IsConnected { get; set; }
+    public int VolumePercent { get; set; } = -1;
 }
 
 public sealed class NotificationItem
@@ -34,9 +36,19 @@ public sealed class NotificationItem
     public long Timestamp { get; set; }
     public bool CanReply { get; set; }
     public string? AppIconBase64 { get; set; }
+    public int GroupCount { get; set; } = 1;
 
     [JsonIgnore]
     public BitmapImage? AppIconImage { get; set; }
+
+    [JsonIgnore]
+    public bool HasIcon => AppIconImage is not null;
+
+    [JsonIgnore]
+    public bool HasNoIcon => AppIconImage is null;
+
+    [JsonIgnore]
+    public string GroupLabel => GroupCount > 1 ? $"×{GroupCount}" : string.Empty;
 
     public string TimeLabel =>
         Timestamp > 0
@@ -111,7 +123,65 @@ public sealed class CallEventModel
             : DateTime.Now.ToString("HH:mm");
 
     public string DisplayCaller =>
-        string.IsNullOrWhiteSpace(CallerName) ? (string.IsNullOrWhiteSpace(Number) ? "Unknown" : Number) : $"{CallerName} ({Number})";
+        !string.IsNullOrWhiteSpace(CallerName) && !string.IsNullOrWhiteSpace(Number)
+            ? $"{CallerName} ({Number})"
+            : !string.IsNullOrWhiteSpace(CallerName)
+                ? CallerName
+                : !string.IsNullOrWhiteSpace(Number)
+                    ? Number
+                    : "Unknown number";
+
+    public string StateLabel => State switch
+    {
+        "ringing" => "Incoming call",
+        "offhook" => "In progress",
+        "idle" => "Ended",
+        "Incoming" or "INCOMING_TYPE" => "Incoming",
+        "Outgoing" or "OUTGOING_TYPE" => "Outgoing",
+        "Missed" or "MISSED_TYPE" => "Missed",
+        "Declined" or "REJECTED_TYPE" => "Declined",
+        "Voicemail" or "VOICEMAIL_TYPE" => "Voicemail",
+        "Blocked" or "BLOCKED_TYPE" => "Blocked",
+        _ => string.IsNullOrWhiteSpace(State) ? "Call" : State,
+    };
+}
+
+public sealed class ContactItem
+{
+    public string Id { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string Number { get; set; } = string.Empty;
+
+    public string DisplayName =>
+        string.IsNullOrWhiteSpace(Name)
+            ? (string.IsNullOrWhiteSpace(Number) ? "Unknown" : Number)
+            : (string.IsNullOrWhiteSpace(Number) ? Name : $"{Name} — {Number}");
+
+    public string Initial =>
+        string.IsNullOrWhiteSpace(Name) ? "#" : Name.Trim()[..1].ToUpperInvariant();
+}
+
+public sealed class MediaStateModel
+{
+    public string Title { get; set; } = string.Empty;
+    public string Artist { get; set; } = string.Empty;
+    public string Album { get; set; } = string.Empty;
+    public bool IsPlaying { get; set; }
+    public string? AlbumArtBase64 { get; set; }
+
+    [JsonIgnore]
+    public BitmapImage? AlbumArtImage { get; set; }
+
+    public bool HasArt => AlbumArtImage is not null;
+    public bool HasNoArt => AlbumArtImage is null;
+    public bool HasTrack => !string.IsNullOrWhiteSpace(Title);
+}
+
+public sealed class ClipboardHistoryItem
+{
+    public string Text { get; set; } = string.Empty;
+    public string TimeLabel { get; set; } = DateTime.Now.ToString("HH:mm:ss");
+    public string Preview => Text.Length <= 90 ? Text.Replace('\n', ' ') : Text[..90].Replace('\n', ' ') + "…";
 }
 
 public sealed class AndroidAppItem
@@ -122,6 +192,12 @@ public sealed class AndroidAppItem
 
     [JsonIgnore]
     public BitmapImage? IconImage { get; set; }
+
+    [JsonIgnore]
+    public bool HasIcon => IconImage is not null;
+
+    [JsonIgnore]
+    public bool HasNoIcon => IconImage is null;
 
     public string Initial => string.IsNullOrWhiteSpace(Label) ? "?" : Label.Trim()[..1].ToUpperInvariant();
 }
@@ -233,6 +309,51 @@ public sealed class WireMessage
     [JsonPropertyName("apps")]
     public List<AndroidAppItem>? Apps { get; set; }
 
+    [JsonPropertyName("contacts")]
+    public List<ContactItem>? Contacts { get; set; }
+
+    [JsonPropertyName("mutedApps")]
+    public List<string>? MutedApps { get; set; }
+
+    [JsonPropertyName("volume")]
+    public int? Volume { get; set; }
+
+    [JsonPropertyName("tls")]
+    public bool? Tls { get; set; }
+
+    [JsonPropertyName("mediaTitle")]
+    public string? MediaTitle { get; set; }
+
+    [JsonPropertyName("mediaArtist")]
+    public string? MediaArtist { get; set; }
+
+    [JsonPropertyName("mediaAlbum")]
+    public string? MediaAlbum { get; set; }
+
+    [JsonPropertyName("mediaIsPlaying")]
+    public bool? MediaIsPlaying { get; set; }
+
+    [JsonPropertyName("mediaArtBase64")]
+    public string? MediaArtBase64 { get; set; }
+
+    [JsonPropertyName("groupCount")]
+    public int? GroupCount { get; set; }
+
+    [JsonPropertyName("transferId")]
+    public string? TransferId { get; set; }
+
+    [JsonPropertyName("seq")]
+    public int? Seq { get; set; }
+
+    [JsonPropertyName("totalChunks")]
+    public int? TotalChunks { get; set; }
+
+    [JsonPropertyName("length")]
+    public int? Length { get; set; }
+
+    [JsonPropertyName("enabled")]
+    public bool? Enabled { get; set; }
+
     [JsonPropertyName("x1")]
     public double? X1 { get; set; }
 
@@ -270,6 +391,29 @@ public static class WireFraming
         await stream.WriteAsync(header, ct);
         await stream.WriteAsync(json, ct);
         await stream.FlushAsync(ct);
+    }
+
+    /// <summary>
+    /// Writes a JSON chunk header followed immediately by raw bytes. Unlike base64 JSON payloads this
+    /// keeps the transfer binary and lets either side stream multi-GB files with bounded memory.
+    /// </summary>
+    public static async Task WriteChunkAsync(Stream stream, WireMessage meta, ReadOnlyMemory<byte> data, CancellationToken ct)
+    {
+        meta.Length = data.Length;
+        await WriteMessageAsync(stream, meta, ct);
+        await stream.WriteAsync(data, ct);
+        await stream.FlushAsync(ct);
+    }
+
+    public static async Task<byte[]?> ReadRawAsync(Stream stream, int length, CancellationToken ct)
+    {
+        if (length <= 0 || length > 8 * 1024 * 1024)
+        {
+            return null;
+        }
+        byte[] buffer = new byte[length];
+        int read = await ReadExactAsync(stream, buffer, ct);
+        return read == 0 ? null : buffer;
     }
 
     public static async Task<WireMessage?> ReadMessageAsync(Stream stream, CancellationToken ct)

@@ -44,19 +44,21 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
-      - name: Publish Windows x64 (WinUI 3)
+      - name: Build Windows x64 MSIX (WinUI 3)
         run: |
-          dotnet publish windows/NearLink.Windows/NearLink.Windows.csproj `
+          dotnet build windows/NearLink.Windows/NearLink.Windows.csproj `
             -c Release `
             -p:Platform=x64 `
-            -r win-x64 `
-            -o out/win-x64
-          Compress-Archive -Path out/win-x64/* -DestinationPath NearLink-win-x64.zip
+            -p:GenerateAppxPackageOnBuild=true `
+            -p:AppxPackageDir="${{ github.workspace }}\out\msix\"
+          $msix = Get-ChildItem -Path "${{ github.workspace }}\out\msix" -Recurse -Filter *.msix | Select-Object -First 1
+          if (-not $msix) { throw "MSIX package was not generated" }
+          Copy-Item -Path $msix.FullName -Destination NearLink-win-x64.msix
 
       - uses: actions/upload-artifact@v4
         with:
           name: NearLink-win-x64
-          path: NearLink-win-x64.zip
+          path: NearLink-win-x64.msix
 
   build-android-arm64:
     runs-on: ubuntu-latest
@@ -107,10 +109,10 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name == 'main' && format('v0.1.0-{0}', github.run_number) || github.ref_name }}
+          tag_name: ${{ github.ref_name == 'main' && format('v0.3.0-{0}', github.run_number) || github.ref_name }}
           name: NearLink ${{ github.ref_name }}
           generate_release_notes: true
           files: |
             artifacts/NearLink-linux-x64.tar.gz
-            artifacts/NearLink-win-x64.zip
+            artifacts/NearLink-win-x64.msix
             artifacts/NearLink-android-arm64.apk

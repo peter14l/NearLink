@@ -1,6 +1,6 @@
 # NearLink
 
-A fast, lightweight, open-source **Phone Link replacement** for **Windows**, **Linux (Arch / Wayland / X11)**, and **Android** — built with native UIs, zero WebView2 bloat, and **zero SSD write spam**.
+A fast, lightweight, open-source **Phone Link replacement** for **Windows** (native WinUI 3), **Linux** (Avalonia UI — Linux only), and **Android** — built with native UIs, zero WebView2 bloat, and **minimal SSD writes** compared to Microsoft Phone Link.
 
 ---
 
@@ -13,31 +13,31 @@ Testing it live revealed the exact trigger:
 - **Three notifications** jumped to **452.84 MB** — even on a freshly reset `wpndatabase.db` and even with Windows Notifications toggled off.
 - On top of that, Microsoft Phone Link relies on heavy `msedgewebview2.exe` processes and doesn't support Linux at all.
 
-So I built **NearLink** from scratch to do everything Phone Link does — **without** touching `wpndatabase.db`, **without** WebView2, and **with** full support for both Windows 11 and Arch Linux.
+So I built **NearLink** from scratch to replace Phone Link with **minimal SSD writes** compared to Phone Link's 49–162 MB/sec (~180 MB per notification) write rate, **without** WebView2, and **with** dedicated native apps for **Windows 11 (WinUI 3)** and **Linux (Avalonia UI, Linux only)**. On Windows, you can use **Native Windows Toasts** (with colored app icons and minimal writes compared to Phone Link) or switch to **In-App only mode** for zero `wpndatabase.db` writes, tracked by a live footer counter.
 
 ---
 
 ## Features
 
 - **Notifications & Floating Popups**:
-  - Real-time notification sync with **actual colored Android app icons**.
-  - Custom bottom-right **Acrylic floating popup** on Windows with **inline Quick Reply** and **Dismiss** — stored 100% in memory (zero `wpndatabase.db` SSD writes).
+  - Real-time notification sync with **crisp 96×96 transparent colored Android app icons** and an **app mute list**.
+  - On **Windows (WinUI 3)**: **Native Windows Toasts** with the **colored Android app icon**, inline Quick Reply, and Dismiss (minimal disk writes compared to Phone Link's ~180 MB/notification), plus a **Native / In-app toggle** for zero `wpndatabase.db` writes and a live write counter.
+  - On **Linux (Avalonia)**: Custom bottom-right floating popup with inline Quick Reply and Dismiss — stored 100% in memory.
 - **Phone Controls**:
-  - Live battery % and charging state.
+  - Live battery % and charging state, plus one-click **Ring Phone** (max-volume alarm).
   - One-click **Sound / Vibrate / Silent** and **Do Not Disturb (DND)** toggles.
-  - **Media controls** (Prev, Play/Pause, Next, Vol-, Vol+) and **bidirectional Clipboard sync**.
+  - **Now Playing** media metadata + album art, **Media controls**, **Remote Volume slider**, and **automatic two-way Clipboard sync** with last-10 history.
 - **File Sharing & Android Share Sheet**:
-  - Direct LAN file transfers (PC ↔ Phone) with **circular progress tracking**.
+  - **Drag-and-drop** files directly onto the NearLink window, **chunked binary transfers** with circular progress tracking, and optional Windows Explorer right-click **"Send to Phone via NearLink"**.
   - NearLink appears natively in the **Android Share Sheet** (`ACTION_SEND` / `ACTION_SEND_MULTIPLE`) to send files, photos, or links straight to your PC.
-- **Photos Gallery**:
-  - Browse recent gallery thumbnails (`50 / 120 / 250`) with live **Small / Medium / Large** thumbnail sizing and one-click full-resolution download.
-- **SMS & Calls**:
+- **Photos Gallery & Camera**:
+  - Browse recent gallery thumbnails (`50 / 120 / 250`) with live **Small / Medium / Large** thumbnail sizing, one-click full-resolution download, and **Camera Snapshot**.
+- **SMS, Calls & Contacts**:
   - View recent SMS messages, click any message to reply, or compose new SMS.
-  - View **Recent Call History** with one-click **Call**, a full **0–9 / \* / # Dialpad**, and **Incoming Call** Answer/Decline banner.
+  - View **Recent Call History** and searchable **Contacts** tab with one-click **Call**, a full **0–9 / \* / # Dialpad**, and **Incoming Call** Answer/Decline banner.
 - **Android App Streaming (`scrcpy`)**:
-  - Grid view of installed Android apps with **real launcher icons**.
-  - Streams apps in clean phone-proportioned PC windows (`--new-display=720x1440/280 --no-vd-system-decorations`) with an automatic **6-second delayed phone screen curtain**.
-  - Prompts to install `scrcpy` via WinGet if not present.
+  - Grid view of installed Android apps with **96×96 launcher icons**, **Wireless ADB pairing UI**, and configurable `scrcpy` presets (screen curtain, audio routing, bitrate, FPS, virtual display).
+  - Prompts to install `scrcpy` via WinGet if not present on Windows.
 - **Seamless Background & Auto-Reconnect**:
   - **Pair once** with a 6-digit PIN; persistent token auth + 3-second auto-reconnect handles restarts and DHCP IP changes automatically.
   - Windows **System Tray** icon + **Run at Windows Startup** (`--minimized`).
@@ -50,7 +50,7 @@ So I built **NearLink** from scratch to do everything Phone Link does — **with
 | Platform | Stack |
 |---|---|
 | **Windows Desktop** | WinUI 3 (.NET 10, Mica Alt, Dark Theme, zero WebView2) — [`windows/NearLink.Windows`](windows/NearLink.Windows) |
-| **Linux Desktop** | Avalonia UI (.NET 9, Dark Fluent, X11 / Wayland) — [`desktop/NearLink.Avalonia`](desktop/NearLink.Avalonia) |
+| **Linux Desktop (Linux only)** | Avalonia UI (.NET 9, Dark Fluent, X11 / Wayland) — [`desktop/NearLink.Avalonia`](desktop/NearLink.Avalonia) |
 | **Android Companion** | Native Kotlin + Jetpack Compose + Foreground Service (`arm64-v8a`, ~0.86 MB release APK) — [`android`](android) |
 | **Wire Protocol** | UDP LAN discovery (`49152`) + length-prefixed JSON over TCP (`49153`) — [`protocol/PROTOCOL.md`](protocol/PROTOCOL.md) |
 

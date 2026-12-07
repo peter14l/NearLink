@@ -6,6 +6,10 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:models="using:NearLink_Windows.Models"
+    xmlns:primitives="using:Microsoft.UI.Xaml.Controls.Primitives"
+    AllowDrop="True"
+    DragOver="OnPageDragOver"
+    Drop="OnPageDrop"
     mc:Ignorable="d">
 
     <NavigationView
@@ -16,6 +20,18 @@
         OpenPaneLength="310"
         PaneDisplayMode="Left"
         SelectionChanged="OnNavSelectionChanged">
+
+        <NavigationView.KeyboardAccelerators>
+            <KeyboardAccelerator Modifiers="Control" Key="F" Invoked="OnSearchAcceleratorInvoked" />
+            <KeyboardAccelerator Modifiers="Control" Key="Number1" Invoked="OnTabShortcutInvoked" />
+            <KeyboardAccelerator Modifiers="Control" Key="Number2" Invoked="OnTabShortcutInvoked" />
+            <KeyboardAccelerator Modifiers="Control" Key="Number3" Invoked="OnTabShortcutInvoked" />
+            <KeyboardAccelerator Modifiers="Control" Key="Number4" Invoked="OnTabShortcutInvoked" />
+            <KeyboardAccelerator Modifiers="Control" Key="Number5" Invoked="OnTabShortcutInvoked" />
+            <KeyboardAccelerator Modifiers="Control" Key="Number6" Invoked="OnTabShortcutInvoked" />
+            <KeyboardAccelerator Modifiers="Control" Key="Number7" Invoked="OnTabShortcutInvoked" />
+            <KeyboardAccelerator Modifiers="Control" Key="Number8" Invoked="OnTabShortcutInvoked" />
+        </NavigationView.KeyboardAccelerators>
 
         <!-- Left Companion Pane Header: Phone Hero + Quick Action Tiles -->
         <NavigationView.PaneHeader>
@@ -102,6 +118,7 @@
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
                             <Button
@@ -159,6 +176,21 @@
                                     <TextBlock FontSize="12" Text="DND" />
                                 </StackPanel>
                             </ToggleButton>
+
+                            <Button
+                                x:Name="BtnRingPhone"
+                                Grid.Row="2"
+                                Grid.ColumnSpan="2"
+                                HorizontalAlignment="Stretch"
+                                Padding="8,8"
+                                Click="OnRingPhone"
+                                CornerRadius="8"
+                                ToolTipService.ToolTip="Play a max-volume alarm on the phone for 12 seconds">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon FontSize="14" Glyph="&#xEA8F;" />
+                                    <TextBlock FontSize="12" Text="Ring Phone" />
+                                </StackPanel>
+                            </Button>
                         </Grid>
 
                         <!-- Media & Clipboard Mini Bar -->
@@ -223,6 +255,64 @@
                                 </Button>
                             </Grid>
                         </Border>
+
+                        <!-- Now Playing + Remote Volume -->
+                        <Border
+                            Padding="8"
+                            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                            CornerRadius="8">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border
+                                    Width="38"
+                                    Height="38"
+                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    CornerRadius="6">
+                                    <Image
+                                        x:Name="AlbumArtImage"
+                                        Width="38"
+                                        Height="38"
+                                        Stretch="UniformToFill" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                                    <TextBlock
+                                        x:Name="NowPlayingTitle"
+                                        FontSize="12"
+                                        FontWeight="SemiBold"
+                                        Text="Nothing playing"
+                                        TextTrimming="CharacterEllipsis" />
+                                    <TextBlock
+                                        x:Name="NowPlayingArtist"
+                                        FontSize="11"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Text="—"
+                                        TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <Grid ColumnSpacing="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon
+                                FontSize="13"
+                                VerticalAlignment="Center"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Glyph="&#xE767;" />
+                            <Slider
+                                x:Name="VolumeSlider"
+                                Grid.Column="1"
+                                Maximum="100"
+                                Minimum="0"
+                                StepFrequency="1"
+                                Value="50"
+                                ValueChanged="OnVolumeSliderChanged" />
+                        </Grid>
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -260,9 +350,19 @@
                     <FontIcon Glyph="&#xE8B7;" />
                 </NavigationViewItem.Icon>
             </NavigationViewItem>
+            <NavigationViewItem Content="Clipboard" Tag="clipboard">
+                <NavigationViewItem.Icon>
+                    <FontIcon Glyph="&#xE77F;" />
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
             <NavigationViewItem Content="Apps" Tag="apps">
                 <NavigationViewItem.Icon>
                     <FontIcon Glyph="&#xE74C;" />
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem Content="Settings" Tag="settings">
+                <NavigationViewItem.Icon>
+                    <FontIcon Glyph="&#xE713;" />
                 </NavigationViewItem.Icon>
             </NavigationViewItem>
         </NavigationView.MenuItems>
@@ -317,12 +417,32 @@
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Text="Starting NearLink..."
                         TextTrimming="CharacterEllipsis" />
+                    <Grid>
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            FontSize="11"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="Native toasts" />
+                        <ToggleSwitch
+                            x:Name="ToastModeToggle"
+                            HorizontalAlignment="Right"
+                            IsOn="True"
+                            OffContent="In-app"
+                            OnContent="Native"
+                            Toggled="OnToastModeToggled" />
+                    </Grid>
+                    <TextBlock
+                        x:Name="ToastWriteCounterText"
+                        FontSize="11"
+                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                        Text="Native toast writes: 0 · in-app: 0" />
                 </StackPanel>
             </Border>
         </NavigationView.PaneFooter>
 
         <!-- Right Main Content Area -->
-        <Grid Padding="24,16,24,20">
+        <Grid>
+            <Grid Padding="24,16,24,20">
             <!-- Notifications View -->
             <Grid x:Name="NotificationsView" RowSpacing="16">
                 <Grid.Transitions>
@@ -363,7 +483,7 @@
                         <TextBlock
                             FontSize="12"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Text="In-memory live feed — zero wpndatabase.db SSD writes" />
+                            Text="In-memory live feed — far fewer wpndatabase.db writes than Microsoft Phone Link" />
                     </StackPanel>
 
                     <TextBox
@@ -451,20 +571,26 @@
                                         <Border
                                             Width="32"
                                             Height="32"
-                                            Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                            Background="Transparent"
                                             CornerRadius="8">
                                             <Grid>
-                                                <TextBlock
-                                                    HorizontalAlignment="Center"
-                                                    VerticalAlignment="Center"
-                                                    FontWeight="Bold"
-                                                    Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
-                                                    Text="{x:Bind AppInitial}" />
+                                                <Border
+                                                    Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                                    CornerRadius="8"
+                                                    Visibility="{x:Bind HasNoIcon}">
+                                                    <TextBlock
+                                                        HorizontalAlignment="Center"
+                                                        VerticalAlignment="Center"
+                                                        FontWeight="Bold"
+                                                        Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
+                                                        Text="{x:Bind AppInitial}" />
+                                                </Border>
                                                 <Image
                                                     Width="32"
                                                     Height="32"
                                                     Source="{x:Bind AppIconImage}"
-                                                    Stretch="UniformToFill" />
+                                                    Stretch="Uniform"
+                                                    Visibility="{x:Bind HasIcon}" />
                                             </Grid>
                                         </Border>
 
@@ -478,6 +604,11 @@
                                                     FontSize="12"
                                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                     Text="{x:Bind TimeLabel}" />
+                                                <TextBlock
+                                                    FontSize="11"
+                                                    FontWeight="SemiBold"
+                                                    Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                                    Text="{x:Bind GroupLabel}" />
                                             </StackPanel>
                                             <TextBlock
                                                 FontSize="14"
@@ -516,7 +647,8 @@
                                         <TextBox
                                             Grid.Column="0"
                                             CornerRadius="8"
-                                            PlaceholderText="Send a quick reply..." />
+                                            PlaceholderText="Send a quick reply..."
+                                            KeyDown="OnReplyKeyDown" />
                                         <Button
                                             Grid.Column="1"
                                             Padding="12,6"
@@ -535,6 +667,13 @@
                         </DataTemplate>
                     </ListView.ItemTemplate>
                 </ListView>
+                <InfoBar
+                    x:Name="InlineNotificationBar"
+                    Grid.Row="1"
+                    Margin="0,0,0,8"
+                    VerticalAlignment="Bottom"
+                    IsOpen="False"
+                    Severity="Informational" />
             </Grid>
 
             <!-- 2. Messages (SMS) View -->
@@ -582,27 +721,33 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBox x:Name="SmsToBox" Grid.Column="0" PlaceholderText="Phone number..." />
-                        <TextBox x:Name="SmsBodyBox" Grid.Column="1" PlaceholderText="Type an SMS message..." />
+                        <TextBox x:Name="SmsBodyBox" Grid.Column="1" PlaceholderText="Type an SMS message..." KeyDown="OnSmsBodyKeyDown" />
                         <Button Grid.Column="2" Click="OnSendSms" Content="Send SMS" Style="{StaticResource AccentButtonStyle}" />
                     </Grid>
                 </Border>
             </Grid>
 
-            <!-- 3. Calls View (Phone Link Style: Recent Calls + Dialpad) -->
+            <!-- 3. Calls / Contacts View -->
             <Grid x:Name="CallsView" RowSpacing="14" Visibility="Collapsed">
                 <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
                 <Grid Grid.Row="0">
                     <StackPanel Spacing="2">
-                        <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Calls" />
-                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Recent calls and dialpad" />
+                        <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Calls &amp; Contacts" />
+                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Recent calls, dialpad and your phone contacts" />
                     </StackPanel>
-                    <Button HorizontalAlignment="Right" VerticalAlignment="Center" Click="OnRefreshCallLog" Content="Refresh Calls" CornerRadius="8" />
+                    <Button HorizontalAlignment="Right" VerticalAlignment="Center" Click="OnRefreshCallLog" Content="Refresh" CornerRadius="8" />
                 </Grid>
 
-                <Grid Grid.Row="1" ColumnSpacing="16">
+                <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="CallsTabButton" Click="OnCallsTabClick" Content="Call history" Style="{StaticResource AccentButtonStyle}" CornerRadius="8" />
+                    <Button x:Name="ContactsTabButton" Click="OnContactsTabClick" Content="Contacts" CornerRadius="8" />
+                </StackPanel>
+
+                <Grid x:Name="CallHistoryPanel" Grid.Row="2" ColumnSpacing="16">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="290" />
@@ -623,16 +768,15 @@
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Spacing="2">
-                                            <TextBlock FontWeight="SemiBold" Text="{x:Bind DisplayCaller}" />
+                                            <TextBlock FontWeight="SemiBold" Text="{x:Bind DisplayCaller}" TextWrapping="Wrap" />
                                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                                <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind State}" />
+                                                <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind StateLabel}" />
                                                 <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Text="{x:Bind TimeLabel}" />
                                             </StackPanel>
                                         </StackPanel>
-                                        <Button Grid.Column="2" Click="OnQuickCallNumber" Content="Call" Tag="{x:Bind Number}" VerticalAlignment="Center" CornerRadius="8" />
+                                        <Button Grid.Column="1" Click="OnQuickCallNumber" Content="Call" Tag="{x:Bind Number}" VerticalAlignment="Center" CornerRadius="8" />
                                     </Grid>
                                 </Border>
                             </DataTemplate>
@@ -689,6 +833,44 @@
                         </Border>
                     </StackPanel>
                 </Grid>
+
+                <!-- Contacts Tab -->
+                <Grid x:Name="ContactsPanel" Grid.Row="2" RowSpacing="10" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <TextBox x:Name="ContactSearchBox" PlaceholderText="Search contacts by name or number..." TextChanged="OnContactSearchChanged" />
+                    <ListView x:Name="ContactsList" Grid.Row="1" SelectionMode="None">
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="Padding" Value="0,4" />
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="models:ContactItem">
+                                <Border Padding="12" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="10">
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="36" Height="36" Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="18">
+                                            <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="Bold" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" Text="{x:Bind Initial}" />
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                                            <TextBlock FontWeight="SemiBold" Text="{x:Bind Name}" />
+                                            <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Number}" />
+                                        </StackPanel>
+                                        <Button Grid.Column="2" VerticalAlignment="Center" Click="OnCallContact" Content="Call" Tag="{x:Bind Number}" Style="{StaticResource AccentButtonStyle}" CornerRadius="8" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </Grid>
             </Grid>
 
             <!-- 4. Photos View -->
@@ -700,6 +882,7 @@
                 <Grid Grid.Row="0" ColumnSpacing="8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
@@ -729,9 +912,10 @@
                         <ComboBoxItem Content="250 photos" Tag="250" />
                     </ComboBox>
                     <Button Grid.Column="3" VerticalAlignment="Center" Click="OnRefreshPhotos" Content="Refresh" CornerRadius="8" />
+                    <Button Grid.Column="4" VerticalAlignment="Center" Click="OnCaptureCameraPhoto" Content="Camera Snapshot" CornerRadius="8" ToolTipService.ToolTip="Capture a photo with the phone's camera" />
                 </Grid>
 
-                <GridView x:Name="PhotosGrid" Grid.Row="1" SelectionMode="None">
+                <GridView x:Name="PhotosGrid" Grid.Row="1" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnPhotoItemClick">
                     <GridView.ItemTemplate>
                         <DataTemplate x:DataType="models:PhotoItem">
                             <Border Width="{x:Bind TileWidth, Mode=OneWay}" Padding="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="10">
@@ -758,13 +942,15 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Spacing="2">
                         <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="File Sharing" />
-                        <TextBlock x:Name="DownloadsPathText" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Saved to Downloads\NearLink" />
+                        <TextBlock x:Name="DownloadsPathText" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Drag files here or use Send File — saved to Downloads\NearLink" />
                     </StackPanel>
                     <Button Grid.Column="1" VerticalAlignment="Center" Click="OnOpenDownloadsFolder" Content="Open Folder" CornerRadius="8" />
                     <Button Grid.Column="2" VerticalAlignment="Center" Click="OnSendFile" Content="Send File to Phone" Style="{StaticResource AccentButtonStyle}" CornerRadius="8" />
+                    <Button Grid.Column="3" VerticalAlignment="Center" Click="OnRegisterExplorerMenu" Content="Add Explorer Menu" CornerRadius="8" ToolTipService.ToolTip="Add 'Send to Phone via NearLink' to the Explorer right-click menu" />
                 </Grid>
 
                 <Border
@@ -781,6 +967,7 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <ProgressRing
                             x:Name="TransferRing"
@@ -795,10 +982,11 @@
                             <TextBlock x:Name="TransferFileNameText" FontWeight="SemiBold" Text="file.bin" />
                         </StackPanel>
                         <TextBlock x:Name="TransferPercentText" Grid.Column="2" VerticalAlignment="Center" FontWeight="Bold" Text="0%" />
+                        <Button Grid.Column="3" VerticalAlignment="Center" Click="OnCancelTransfer" Content="Cancel" CornerRadius="8" />
                     </Grid>
                 </Border>
 
-                <ListView x:Name="FilesList" Grid.Row="2" SelectionMode="None">
+                <ListView x:Name="FilesList" Grid.Row="2" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnFileItemClick">
                     <ListView.ItemContainerStyle>
                         <Style TargetType="ListViewItem">
                             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -827,6 +1015,7 @@
             <!-- 6. Android Apps View -->
             <Grid x:Name="AppsView" RowSpacing="14" Visibility="Collapsed">
                 <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
@@ -862,7 +1051,70 @@
                     </StackPanel>
                 </Border>
 
-                <GridView x:Name="AppsList" Grid.Row="2" SelectionMode="None">
+                <Expander
+                    Grid.Row="2"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Stretch"
+                    Header="Notification filters, ADB pairing &amp; scrcpy presets">
+                    <StackPanel Spacing="10">
+                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Muted apps never mirror notifications to this PC:" />
+                        <ScrollViewer MaxHeight="130">
+                            <StackPanel x:Name="MuteAppsPanel" Spacing="2" />
+                        </ScrollViewer>
+                        <Button Click="OnApplyMuteList" Content="Apply mute list" CornerRadius="8" />
+
+                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Wireless debugging pairing (Android 11+):" />
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="AdbPairPortBox" PlaceholderText="Pairing port" />
+                            <TextBox x:Name="AdbPairCodeBox" Grid.Column="1" PlaceholderText="6-digit pairing code" />
+                            <Button Grid.Column="2" Click="OnAdbPair" Content="Pair" CornerRadius="8" />
+                        </Grid>
+
+                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="scrcpy streaming presets:" />
+                        <Grid ColumnSpacing="10" RowSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <ToggleSwitch x:Name="ScrcpyCurtainToggle" Grid.Row="0" Grid.Column="0" Header="Screen curtain" IsOn="True" />
+                            <ComboBox x:Name="ScrcpyAudioCombo" Grid.Row="0" Grid.Column="1" Header="Audio" SelectedIndex="0">
+                                <ComboBoxItem Content="PC only" Tag="pc" />
+                                <ComboBoxItem Content="Phone only" Tag="phone" />
+                                <ComboBoxItem Content="Both" Tag="both" />
+                                <ComboBoxItem Content="Muted" Tag="off" />
+                            </ComboBox>
+                            <ComboBox x:Name="ScrcpyBitrateCombo" Grid.Row="0" Grid.Column="2" Header="Bitrate" SelectedIndex="2">
+                                <ComboBoxItem Content="2 Mbps" Tag="2M" />
+                                <ComboBoxItem Content="4 Mbps" Tag="4M" />
+                                <ComboBoxItem Content="8 Mbps" Tag="8M" />
+                                <ComboBoxItem Content="16 Mbps" Tag="16M" />
+                            </ComboBox>
+                            <ComboBox x:Name="ScrcpyFpsCombo" Grid.Row="0" Grid.Column="3" Header="FPS" SelectedIndex="1">
+                                <ComboBoxItem Content="30" Tag="30" />
+                                <ComboBoxItem Content="60" Tag="60" />
+                                <ComboBoxItem Content="90" Tag="90" />
+                            </ComboBox>
+                            <ComboBox x:Name="ScrcpyDisplayCombo" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Header="Virtual display" SelectedIndex="0">
+                                <ComboBoxItem Content="720 × 1440 · 410 × 820 window" Tag="720x1440/280,410,820" />
+                                <ComboBoxItem Content="1080 × 2400 · 480 × 960 window" Tag="1080x2400/420,480,960" />
+                                <ComboBoxItem Content="Native display (no overlay)" Tag="native" />
+                            </ComboBox>
+                        </Grid>
+                    </StackPanel>
+                </Expander>
+
+                <GridView x:Name="AppsList" Grid.Row="3" SelectionMode="None">
                     <GridView.ItemTemplate>
                         <DataTemplate x:DataType="models:AndroidAppItem">
                             <Button
@@ -883,21 +1135,27 @@
                                         Width="46"
                                         Height="46"
                                         HorizontalAlignment="Center"
-                                        Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                        Background="Transparent"
                                         CornerRadius="12">
                                         <Grid>
-                                            <TextBlock
-                                                HorizontalAlignment="Center"
-                                                VerticalAlignment="Center"
-                                                FontSize="18"
-                                                FontWeight="Bold"
-                                                Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
-                                                Text="{x:Bind Initial}" />
+                                            <Border
+                                                Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                                CornerRadius="12"
+                                                Visibility="{x:Bind HasNoIcon}">
+                                                <TextBlock
+                                                    HorizontalAlignment="Center"
+                                                    VerticalAlignment="Center"
+                                                    FontSize="18"
+                                                    FontWeight="Bold"
+                                                    Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
+                                                    Text="{x:Bind Initial}" />
+                                            </Border>
                                             <Image
                                                 Width="46"
                                                 Height="46"
                                                 Source="{x:Bind IconImage}"
-                                                Stretch="UniformToFill" />
+                                                Stretch="Uniform"
+                                                Visibility="{x:Bind HasIcon}" />
                                         </Grid>
                                     </Border>
                                     <TextBlock
@@ -914,6 +1172,109 @@
                     </GridView.ItemTemplate>
                 </GridView>
             </Grid>
+
+            <!-- 7. Clipboard History View -->
+            <Grid x:Name="ClipboardView" RowSpacing="14" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <Grid Grid.Row="0" ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2">
+                        <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Clipboard" />
+                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Automatic two-way clipboard sync with the last 10 items" />
+                    </StackPanel>
+                    <ToggleSwitch x:Name="ClipboardWatchToggle" Grid.Column="1" VerticalAlignment="Center" OffContent="Paused" OnContent="Auto-sync" Toggled="OnClipboardWatchToggled" />
+                    <Button Grid.Column="2" VerticalAlignment="Center" Click="OnSendClipboard" Content="Send PC clipboard" CornerRadius="8" />
+                </Grid>
+                <ListView x:Name="ClipboardHistoryList" Grid.Row="1" SelectionMode="None">
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="ListViewItem">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="Padding" Value="0,4" />
+                        </Style>
+                    </ListView.ItemContainerStyle>
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="models:ClipboardHistoryItem">
+                            <Border Padding="12" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="10">
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock VerticalAlignment="Center" Text="{x:Bind Preview}" TextWrapping="Wrap" />
+                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Text="{x:Bind TimeLabel}" />
+                                    <Button Grid.Column="2" VerticalAlignment="Center" Click="OnCopyHistoryItem" Content="Copy" Tag="{x:Bind Text}" CornerRadius="8" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </Grid>
+
+            <!-- 8. Settings View -->
+            <Grid x:Name="SettingsView" RowSpacing="16" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <StackPanel Grid.Row="0" Spacing="2">
+                    <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Settings" />
+                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Appearance, Windows integration and storage" />
+                </StackPanel>
+                <ScrollViewer Grid.Row="1">
+                    <StackPanel Spacing="12" MaxWidth="640" HorizontalAlignment="Left">
+                        <Border Padding="16" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="12">
+                            <StackPanel Spacing="10">
+                                <TextBlock FontWeight="SemiBold" Text="Appearance" />
+                                <ComboBox x:Name="ThemeCombo" Header="Theme" SelectedIndex="0" SelectionChanged="OnThemeChanged">
+                                    <ComboBoxItem Content="System" Tag="default" />
+                                    <ComboBoxItem Content="Light" Tag="light" />
+                                    <ComboBoxItem Content="Dark" Tag="dark" />
+                                </ComboBox>
+                            </StackPanel>
+                        </Border>
+                        <Border Padding="16" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="12">
+                            <StackPanel Spacing="10">
+                                <TextBlock FontWeight="SemiBold" Text="Pairing &amp; Trusted Devices" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Click="OnRegeneratePin" Content="Regenerate PIN" CornerRadius="8" />
+                                    <Button Click="OnCopyPairingUri" Content="Copy Pairing URI" CornerRadius="8" />
+                                </StackPanel>
+                                <StackPanel x:Name="TrustedDevicesPanel" Spacing="6" />
+                            </StackPanel>
+                        </Border>
+                        <Border Padding="16" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="12">
+                            <StackPanel Spacing="10">
+                                <TextBlock FontWeight="SemiBold" Text="Windows integration" />
+                                <Button Click="OnRegisterExplorerMenu" Content="Add 'Send to Phone via NearLink' to Explorer right-click menu" CornerRadius="8" HorizontalAlignment="Left" />
+                                <Button Click="OnOpenDownloadsFolder" Content="Open downloads folder" CornerRadius="8" HorizontalAlignment="Left" />
+                            </StackPanel>
+                        </Border>
+                        <Border Padding="16" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="12">
+                            <StackPanel Spacing="6">
+                                <TextBlock FontWeight="SemiBold" Text="About" />
+                                <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="NearLink — native Phone Link replacement. Wire protocol v1 over TLS/TCP 49153." />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+            </Grid>
+            <primitives:Thumb
+                x:Name="PaneResizeThumb"
+                Width="7"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Stretch"
+                Background="Transparent"
+                DragDelta="OnPaneResizeDragDelta"
+                ToolTipService.ToolTip="Drag to resize the sidebar" />
         </Grid>
     </NavigationView>
 </Page>

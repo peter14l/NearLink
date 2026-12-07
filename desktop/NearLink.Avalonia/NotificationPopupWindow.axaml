@@ -8,32 +8,34 @@
         Topmost="True"
         ShowInTaskbar="False"
         CanResize="False"
-        Background="#161A22">
+        Background="{DynamicResource Card.Background}">
 
-    <Border Background="#161A22"
-            BorderBrush="#2A3140"
+    <Border Background="{DynamicResource Card.Background}"
+            BorderBrush="{DynamicResource Card.Border}"
             BorderThickness="1"
             Padding="14">
         <StackPanel Spacing="8">
             <Grid ColumnDefinitions="Auto,*,Auto">
-                <Border Width="32" Height="32" Margin="0,0,10,0" CornerRadius="8" Background="#4F8CFF" ClipToBounds="True">
+                <Border Width="32" Height="32" Margin="0,0,10,0" CornerRadius="8" Background="Transparent" ClipToBounds="True">
                     <Grid>
-                        <TextBlock x:Name="AppInitialText" Text="?" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        <Image x:Name="AppIconImg" Width="32" Height="32" Stretch="UniformToFill" />
+                        <Border x:Name="AppInitialBadge" CornerRadius="8" Background="#4F8CFF">
+                            <TextBlock x:Name="AppInitialText" Text="?" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <Image x:Name="AppIconImg" Width="32" Height="32" Stretch="Uniform" />
                     </Grid>
                 </Border>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                    <TextBlock x:Name="AppNameText" Text="App" FontSize="12" Foreground="#9CA3AF" />
-                    <TextBlock x:Name="TitleText" Text="Title" FontSize="14" FontWeight="SemiBold" Foreground="#F3F4F6" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="AppNameText" Text="App" FontSize="12" Foreground="{DynamicResource Text.Secondary}" />
+                    <TextBlock x:Name="TitleText" Text="Title" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
                 <Button Grid.Column="2" Content="X" FontSize="11" Padding="6,2" Background="Transparent" BorderThickness="0" Click="OnCloseClicked" />
             </Grid>
 
-            <TextBlock x:Name="BodyText" Text="Message" Foreground="#D1D5DB" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+            <TextBlock x:Name="BodyText" Text="Message" Foreground="{DynamicResource Text.Primary}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
 
             <Grid x:Name="ReplyRow" ColumnDefinitions="*,Auto" IsVisible="False">
                 <TextBox x:Name="ReplyBox" Grid.Column="0" Margin="0,0,6,0" Watermark="Quick reply..." CornerRadius="8" GotFocus="OnReplyFocused" />
-                <Button Grid.Column="1" Content="Send" Background="#4F8CFF" Foreground="White" CornerRadius="8" Click="OnSendReplyClicked" />
+                <Button Grid.Column="1" Content="Send" Background="{DynamicResource Accent}" Foreground="White" CornerRadius="8" Click="OnSendReplyClicked" />
             </Grid>
         </StackPanel>
     </Border>

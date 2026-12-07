@@ -7,29 +7,33 @@
         Height="720"
         MinWidth="860"
         MinHeight="560"
-        Background="#0E1116"
+        Background="{DynamicResource Window.Background}"
         TransparencyLevelHint="Mica,AcrylicBlur,Blur"
-        ExtendClientAreaToDecorationsHint="True">
+        ExtendClientAreaToDecorationsHint="True"
+        DragDrop.AllowDrop="True"
+        KeyDown="OnWindowKeyDown">
 
-    <Grid ColumnDefinitions="310,*">
+    <Grid ColumnDefinitions="310,6,*">
         <!-- Left Companion Pane -->
         <Border Grid.Column="0"
-                Background="#141820"
-                BorderBrush="#232936"
+                MinWidth="240"
+                MaxWidth="480"
+                Background="{DynamicResource Pane.Background}"
+                BorderBrush="{DynamicResource Card.Border}"
                 BorderThickness="0,0,1,0"
                 Padding="14,36,14,14">
             <Grid RowDefinitions="Auto,*,Auto">
                 <!-- Phone Hero Card with Blurred Wallpaper -->
                 <Border Grid.Row="0"
                         Margin="0,0,0,12"
-                        Background="#1B202B"
-                        BorderBrush="#2A3140"
+                        Background="{DynamicResource Elevated.Background}"
+                        BorderBrush="{DynamicResource Card.Border}"
                         BorderThickness="1"
                         CornerRadius="12"
                         ClipToBounds="True">
                     <Grid>
                         <Image x:Name="PhoneWallpaperImage" Opacity="0.28" Stretch="UniformToFill" />
-                        <Border Background="#B8161A22" />
+                        <Border Background="{DynamicResource Hero.Overlay}" />
                         <StackPanel Margin="14" Spacing="12">
                             <Grid ColumnDefinitions="Auto,*,Auto">
                                 <Border Width="40" Height="40" Margin="0,0,10,0" CornerRadius="10" Background="#4F8CFF">
@@ -37,24 +41,25 @@
                                 </Border>
 
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                                    <TextBlock x:Name="DeviceNameText" Text="Waiting for phone..." FontWeight="SemiBold" Foreground="#F3F4F6" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock x:Name="DeviceNameText" Text="Waiting for phone..." FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" TextTrimming="CharacterEllipsis" />
                                     <StackPanel Orientation="Horizontal" Spacing="6">
                                         <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="#F59E0B" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="ConnectionBadgeText" Text="Disconnected" FontSize="12" Foreground="#9CA3AF" />
+                                        <TextBlock x:Name="ConnectionBadgeText" Text="Disconnected" FontSize="12" Foreground="{DynamicResource Text.Secondary}" />
                                     </StackPanel>
                                 </StackPanel>
 
-                                <TextBlock x:Name="BatteryText" Grid.Column="2" Margin="8,0,0,0" Text="--" FontWeight="SemiBold" Foreground="#D1D5DB" VerticalAlignment="Center" />
+                                <TextBlock x:Name="BatteryText" Grid.Column="2" Margin="8,0,0,0" Text="--" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" VerticalAlignment="Center" />
                             </Grid>
 
-                            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto">
+                            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto">
                                 <Button x:Name="BtnRingerNormal" Grid.Row="0" Grid.Column="0" Margin="0,0,3,3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" CornerRadius="8" Content="Sound" Click="OnSetRingerNormal" />
                                 <Button x:Name="BtnRingerVibrate" Grid.Row="0" Grid.Column="1" Margin="3,0,0,3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" CornerRadius="8" Content="Vibrate" Click="OnSetRingerVibrate" />
-                                <Button x:Name="BtnRingerSilent" Grid.Row="1" Grid.Column="0" Margin="0,3,3,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" CornerRadius="8" Content="Silent" Click="OnSetRingerSilent" />
-                                <ToggleButton x:Name="BtnDnd" Grid.Row="1" Grid.Column="1" Margin="3,3,0,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" CornerRadius="8" Content="DND" Click="OnDndClicked" />
+                                <Button x:Name="BtnRingerSilent" Grid.Row="1" Grid.Column="0" Margin="0,3,3,3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" CornerRadius="8" Content="Silent" Click="OnSetRingerSilent" />
+                                <ToggleButton x:Name="BtnDnd" Grid.Row="1" Grid.Column="1" Margin="3,3,0,3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" CornerRadius="8" Content="DND" Click="OnDndClicked" />
+                                <Button x:Name="BtnRingPhone" Grid.Row="2" Grid.ColumnSpan="2" Margin="0,3,0,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" CornerRadius="8" Content="Ring Phone" ToolTip.Tip="Play a max-volume alarm on the phone for 12 seconds" Click="OnRingPhone" />
                             </Grid>
 
-                            <Border Background="#99131720" CornerRadius="8" Padding="6">
+                            <Border Background="{DynamicResource Media.Overlay}" CornerRadius="8" Padding="6">
                                 <Grid ColumnDefinitions="*,Auto">
                                     <StackPanel Orientation="Horizontal" Spacing="4">
                                         <Button Content="Prev" FontSize="11" Padding="7,4" Click="OnMediaPrev" />
@@ -65,6 +70,25 @@
                                     </StackPanel>
                                     <Button Grid.Column="1" Content="Clip" FontSize="11" Padding="8,4" ToolTip.Tip="Send Clipboard to Phone" Click="OnSendClipboard" />
                                 </Grid>
+                            </Border>
+
+                            <!-- Now Playing + Remote Volume -->
+                            <Border Background="{DynamicResource Media.Overlay}" CornerRadius="8" Padding="8">
+                                <StackPanel Spacing="6">
+                                    <Grid ColumnDefinitions="Auto,*">
+                                        <Border Width="38" Height="38" Margin="0,0,8,0" CornerRadius="6" Background="{DynamicResource Chip.Background}" ClipToBounds="True">
+                                            <Image x:Name="AlbumArtImage" Width="38" Height="38" Stretch="UniformToFill" />
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                                            <TextBlock x:Name="NowPlayingTitle" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" Text="Nothing playing" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock x:Name="NowPlayingArtist" FontSize="11" Foreground="{DynamicResource Text.Secondary}" Text="—" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <Grid ColumnDefinitions="Auto,*">
+                                        <TextBlock Text="Vol" Margin="0,0,8,0" FontSize="11" Foreground="{DynamicResource Text.Secondary}" VerticalAlignment="Center" />
+                                        <Slider x:Name="VolumeSlider" Grid.Column="1" Minimum="0" Maximum="100" Value="50" ValueChanged="OnVolumeSliderChanged" />
+                                    </Grid>
+                                </StackPanel>
                             </Border>
                         </StackPanel>
                     </Grid>
@@ -85,38 +109,43 @@
                     <ListBoxItem Tag="photos" Content="Photos" />
                     <ListBoxItem Tag="files" Content="Files" />
                     <ListBoxItem Tag="apps" Content="Android Apps" />
+                    <ListBoxItem Tag="clipboard" Content="Clipboard" />
                 </ListBox>
 
                 <!-- Footer: PIN & LAN Info -->
-                <Border Grid.Row="2" Margin="0,12,0,0" Background="#1B202B" BorderBrush="#2A3140" BorderThickness="1" CornerRadius="10" Padding="12">
+                <Border Grid.Row="2" Margin="0,12,0,0" Background="{DynamicResource Elevated.Background}" BorderBrush="{DynamicResource Card.Border}" BorderThickness="1" CornerRadius="10" Padding="12">
                     <StackPanel Spacing="4">
                         <Grid ColumnDefinitions="*,Auto">
-                            <TextBlock Text="Pairing PIN" FontSize="12" Foreground="#9CA3AF" VerticalAlignment="Center" />
+                            <TextBlock Text="Pairing PIN" FontSize="12" Foreground="{DynamicResource Text.Secondary}" VerticalAlignment="Center" />
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-                                <TextBlock x:Name="PinText" Text="------" FontWeight="Bold" Foreground="#F3F4F6" VerticalAlignment="Center" />
+                                <TextBlock x:Name="PinText" Text="------" FontWeight="Bold" Foreground="{DynamicResource Text.Primary}" VerticalAlignment="Center" />
                                 <Button Content="Copy" FontSize="11" Padding="6,2" Click="OnCopyPin" />
                             </StackPanel>
                         </Grid>
-                        <TextBlock x:Name="EndpointInfoText" Text="LAN: ..." FontSize="11" Foreground="#6B7280" />
-                        <TextBlock x:Name="StatusLogText" Text="Starting NearLink..." FontSize="11" Foreground="#9CA3AF" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="EndpointInfoText" Text="LAN: ..." FontSize="11" Foreground="{DynamicResource Text.Tertiary}" />
+                        <TextBlock x:Name="StatusLogText" Text="Starting NearLink..." FontSize="11" Foreground="{DynamicResource Text.Secondary}" TextTrimming="CharacterEllipsis" />
+                        <Button x:Name="ThemeButton" Content="Theme: Dark" FontSize="11" HorizontalAlignment="Stretch" Click="OnToggleTheme" />
                     </StackPanel>
                 </Border>
             </Grid>
         </Border>
 
+        <!-- Resizable Splitter -->
+        <GridSplitter Grid.Column="1" Width="6" Background="Transparent" ResizeDirection="Columns" />
+
         <!-- Right Content Area -->
-        <Grid Grid.Column="1" Margin="24,36,24,20">
+        <Grid Grid.Column="2" Margin="24,36,24,20">
             <!-- 1. Notifications View -->
             <Grid x:Name="NotificationsView" RowDefinitions="Auto,*">
                 <Grid Grid.Row="0" Margin="0,0,0,16" ColumnDefinitions="*,220,Auto">
                     <StackPanel Spacing="2">
                         <StackPanel Orientation="Horizontal" Spacing="10">
-                            <TextBlock Text="Notifications" FontSize="22" FontWeight="Bold" Foreground="#F3F4F6" />
-                            <Border Background="#1E2430" CornerRadius="10" Padding="8,2" VerticalAlignment="Center">
-                                <TextBlock x:Name="NotifCountText" Text="0" FontSize="12" FontWeight="SemiBold" Foreground="#D1D5DB" />
+                            <TextBlock Text="Notifications" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource Text.Primary}" />
+                            <Border Background="{DynamicResource Chip.Background}" CornerRadius="10" Padding="8,2" VerticalAlignment="Center">
+                                <TextBlock x:Name="NotifCountText" Text="0" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" />
                             </Border>
                         </StackPanel>
-                        <TextBlock Text="In-memory live feed — zero disk write spam" FontSize="12" Foreground="#9CA3AF" />
+                        <TextBlock Text="In-memory live feed — zero disk write spam" FontSize="12" Foreground="{DynamicResource Text.Secondary}" />
                     </StackPanel>
 
                     <TextBox x:Name="SearchBox" Grid.Column="1" Margin="12,0" Watermark="Filter notifications..." VerticalAlignment="Center" TextChanged="OnSearchChanged" />
@@ -124,36 +153,38 @@
                 </Grid>
 
                 <StackPanel x:Name="EmptyStatePanel" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
-                    <TextBlock Text="You're all caught up" FontSize="18" FontWeight="SemiBold" Foreground="#F3F4F6" HorizontalAlignment="Center" />
-                    <TextBlock Text="Notifications from your Android phone will appear here in real time." Foreground="#9CA3AF" HorizontalAlignment="Center" />
+                    <TextBlock Text="You're all caught up" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" HorizontalAlignment="Center" />
+                    <TextBlock Text="Notifications from your Android phone will appear here in real time." Foreground="{DynamicResource Text.Secondary}" HorizontalAlignment="Center" />
                 </StackPanel>
 
                 <ListBox x:Name="NotificationsList" Grid.Row="1" Background="Transparent" IsVisible="False">
                     <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="models:NotificationItem">
-                            <Border Background="#161A22" BorderBrush="#2A3140" BorderThickness="1" CornerRadius="12" Padding="14" Margin="0,4">
+                            <Border Background="{DynamicResource Card.Background}" BorderBrush="{DynamicResource Card.Border}" BorderThickness="1" CornerRadius="12" Padding="14" Margin="0,4">
                                 <StackPanel Spacing="8">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <Border Width="32" Height="32" Margin="0,0,12,0" CornerRadius="8" Background="#4F8CFF" ClipToBounds="True">
+                                        <Border Width="32" Height="32" Margin="0,0,12,0" CornerRadius="8" Background="Transparent" ClipToBounds="True">
                                             <Grid>
-                                                <TextBlock Text="{Binding AppInitial}" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                <Image Width="32" Height="32" Source="{Binding AppIconBitmap}" Stretch="UniformToFill" />
+                                                <Border CornerRadius="8" Background="#4F8CFF" IsVisible="{Binding !HasIcon}">
+                                                    <TextBlock Text="{Binding AppInitial}" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                                <Image Width="32" Height="32" Source="{Binding AppIconBitmap}" Stretch="Uniform" IsVisible="{Binding HasIcon}" />
                                             </Grid>
                                         </Border>
                                         <StackPanel Grid.Column="1" Spacing="1">
                                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                                <TextBlock Text="{Binding AppName}" FontWeight="SemiBold" FontSize="13" Foreground="#F3F4F6" />
-                                                <TextBlock Text="{Binding TimeLabel}" FontSize="12" Foreground="#9CA3AF" />
+                                                <TextBlock Text="{Binding AppName}" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource Text.Primary}" />
+                                                <TextBlock Text="{Binding TimeLabel}" FontSize="12" Foreground="{DynamicResource Text.Secondary}" />
                                             </StackPanel>
-                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" Foreground="#F3F4F6" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource Text.Primary}" TextWrapping="Wrap" />
                                         </StackPanel>
                                         <Button Grid.Column="2" Margin="8,0,0,0" Content="Dismiss" Tag="{Binding Id}" VerticalAlignment="Top" Click="OnDismissNotification" />
                                     </Grid>
 
-                                    <TextBlock Text="{Binding Text}" Margin="44,0,0,0" Foreground="#9CA3AF" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Text}" Margin="44,0,0,0" Foreground="{DynamicResource Text.Secondary}" TextWrapping="Wrap" />
 
                                     <Grid Margin="44,2,0,0" ColumnDefinitions="*,Auto" IsVisible="{Binding CanReply}">
-                                        <TextBox Grid.Column="0" Margin="0,0,8,0" Watermark="Send a quick reply..." CornerRadius="8" />
+                                        <TextBox Grid.Column="0" Margin="0,0,8,0" Watermark="Send a quick reply..." CornerRadius="8" KeyDown="OnReplyKeyDown" />
                                         <Button Grid.Column="1" Content="Reply" Tag="{Binding Id}" CornerRadius="8" Background="#4F8CFF" Foreground="White" Click="OnReplyNotification" />
                                     </Grid>
                                 </StackPanel>
@@ -167,8 +198,8 @@
             <Grid x:Name="MessagesView" RowDefinitions="Auto,*,Auto" IsVisible="False">
                 <Grid Grid.Row="0" Margin="0,0,0,16" ColumnDefinitions="*,Auto">
                     <StackPanel Spacing="2">
-                        <TextBlock Text="Messages (SMS)" FontSize="22" FontWeight="Bold" Foreground="#F3F4F6" />
-                        <TextBlock Text="Click any message to reply" FontSize="12" Foreground="#9CA3AF" />
+                        <TextBlock Text="Messages (SMS)" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource Text.Primary}" />
+                        <TextBlock Text="Click any message to reply" FontSize="12" Foreground="{DynamicResource Text.Secondary}" />
                     </StackPanel>
                     <Button Grid.Column="1" Content="Refresh SMS" CornerRadius="8" Click="OnRefreshSms" />
                 </Grid>
@@ -176,20 +207,20 @@
                 <ListBox x:Name="SmsList" Grid.Row="1" Background="Transparent" SelectionChanged="OnSmsSelected">
                     <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="models:SmsMessageItem">
-                            <Border Background="#161A22" BorderBrush="#2A3140" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,3">
+                            <Border Background="{DynamicResource Card.Background}" BorderBrush="{DynamicResource Card.Border}" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,3">
                                 <StackPanel Spacing="4">
                                     <Grid ColumnDefinitions="*,Auto">
-                                        <TextBlock Text="{Binding Address}" FontWeight="SemiBold" Foreground="#F3F4F6" />
-                                        <TextBlock Grid.Column="1" Text="{Binding TimeLabel}" FontSize="12" Foreground="#9CA3AF" />
+                                        <TextBlock Text="{Binding Address}" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" />
+                                        <TextBlock Grid.Column="1" Text="{Binding TimeLabel}" FontSize="12" Foreground="{DynamicResource Text.Secondary}" />
                                     </Grid>
-                                    <TextBlock Text="{Binding Body}" Foreground="#D1D5DB" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Body}" Foreground="{DynamicResource Text.Primary}" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Border>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
 
-                <Border Grid.Row="2" Margin="0,12,0,0" Background="#161A22" BorderBrush="#2A3140" BorderThickness="1" CornerRadius="12" Padding="12">
+                <Border Grid.Row="2" Margin="0,12,0,0" Background="{DynamicResource Card.Background}" BorderBrush="{DynamicResource Card.Border}" BorderThickness="1" CornerRadius="12" Padding="12">
                     <Grid ColumnDefinitions="180,*,Auto">
                         <TextBox x:Name="SmsToBox" Grid.Column="0" Margin="0,0,8,0" Watermark="Phone number..." />
                         <TextBox x:Name="SmsBodyBox" Grid.Column="1" Margin="0,0,8,0" Watermark="Type an SMS message..." />
@@ -198,27 +229,32 @@
                 </Border>
             </Grid>
 
-            <!-- 3. Calls View (Recent Calls + Dialpad) -->
-            <Grid x:Name="CallsView" RowDefinitions="Auto,*" IsVisible="False">
-                <Grid Grid.Row="0" Margin="0,0,0,16" ColumnDefinitions="*,Auto">
+            <!-- 3. Calls & Contacts View -->
+            <Grid x:Name="CallsView" RowDefinitions="Auto,Auto,*" IsVisible="False">
+                <Grid Grid.Row="0" Margin="0,0,0,12" ColumnDefinitions="*,Auto">
                     <StackPanel Spacing="2">
-                        <TextBlock Text="Calls" FontSize="22" FontWeight="Bold" Foreground="#F3F4F6" />
-                        <TextBlock Text="Recent calls and dialpad" FontSize="12" Foreground="#9CA3AF" />
+                        <TextBlock Text="Calls &amp; Contacts" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource Text.Primary}" />
+                        <TextBlock Text="Recent calls, dialpad and your phone contacts" FontSize="12" Foreground="{DynamicResource Text.Secondary}" />
                     </StackPanel>
-                    <Button Grid.Column="1" Content="Refresh Calls" CornerRadius="8" Click="OnRefreshCallLog" />
+                    <Button Grid.Column="1" Content="Refresh" CornerRadius="8" Click="OnRefreshCallLog" />
                 </Grid>
 
-                <Grid Grid.Row="1" ColumnDefinitions="*,290">
+                <StackPanel Grid.Row="1" Margin="0,0,0,12" Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="CallsTabButton" Content="Call history" Background="#4F8CFF" Foreground="White" CornerRadius="8" Click="OnCallsTabClick" />
+                    <Button x:Name="ContactsTabButton" Content="Contacts" CornerRadius="8" Click="OnContactsTabClick" />
+                </StackPanel>
+
+                <Grid x:Name="CallHistoryPanel" Grid.Row="2" ColumnDefinitions="*,290">
                     <ListBox x:Name="CallHistoryList" Grid.Column="0" Margin="0,0,16,0" Background="Transparent">
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="models:CallEventModel">
-                                <Border Background="#161A22" BorderBrush="#2A3140" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,3">
+                                <Border Background="{DynamicResource Card.Background}" BorderBrush="{DynamicResource Card.Border}" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,3">
                                     <Grid ColumnDefinitions="*,Auto">
                                         <StackPanel Spacing="2">
-                                            <TextBlock Text="{Binding DisplayCaller}" FontWeight="SemiBold" Foreground="#F3F4F6" />
+                                            <TextBlock Text="{Binding DisplayCaller}" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" />
                                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                                <TextBlock Text="{Binding State}" FontSize="12" Foreground="#9CA3AF" />
-                                                <TextBlock Text="{Binding TimeLabel}" FontSize="12" Foreground="#6B7280" />
+                                                <TextBlock Text="{Binding StateLabel}" FontSize="12" Foreground="{DynamicResource Text.Secondary}" />
+                                                <TextBlock Text="{Binding TimeLabel}" FontSize="12" Foreground="{DynamicResource Text.Tertiary}" />
                                             </StackPanel>
                                         </StackPanel>
                                         <Button Grid.Column="1" Content="Call" Tag="{Binding Number}" CornerRadius="8" VerticalAlignment="Center" Click="OnQuickCallNumber" />
@@ -229,10 +265,10 @@
                     </ListBox>
 
                     <StackPanel Grid.Column="1" Spacing="12">
-                        <Border x:Name="ActiveCallBanner" IsVisible="False" Background="#1F2937" BorderBrush="#4F8CFF" BorderThickness="1" CornerRadius="12" Padding="14">
+                        <Border x:Name="ActiveCallBanner" IsVisible="False" Background="{DynamicResource Elevated.Background}" BorderBrush="#4F8CFF" BorderThickness="1" CornerRadius="12" Padding="14">
                             <StackPanel Spacing="8">
-                                <TextBlock x:Name="ActiveCallStateText" Text="Incoming Call" FontSize="12" Foreground="#93C5FD" />
-                                <TextBlock x:Name="ActiveCallCallerText" Text="Unknown" FontSize="16" FontWeight="Bold" Foreground="#F3F4F6" TextWrapping="Wrap" />
+                                <TextBlock x:Name="ActiveCallStateText" Text="Incoming Call" FontSize="12" Foreground="{DynamicResource Accent}" />
+                                <TextBlock x:Name="ActiveCallCallerText" Text="Unknown" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Text.Primary}" TextWrapping="Wrap" />
                                 <Grid ColumnDefinitions="*,*">
                                     <Button Grid.Column="0" Margin="0,0,4,0" HorizontalAlignment="Stretch" Content="Answer" Background="#22C55E" Foreground="White" Click="OnAnswerCall" />
                                     <Button Grid.Column="1" Margin="4,0,0,0" HorizontalAlignment="Stretch" Content="Decline" Background="#EF4444" Foreground="White" Click="OnEndCall" />
@@ -240,7 +276,7 @@
                             </StackPanel>
                         </Border>
 
-                        <Border Background="#161A22" BorderBrush="#2A3140" BorderThickness="1" CornerRadius="12" Padding="16">
+                        <Border Background="{DynamicResource Card.Background}" BorderBrush="{DynamicResource Card.Border}" BorderThickness="1" CornerRadius="12" Padding="16">
                             <StackPanel Spacing="10">
                                 <TextBox x:Name="DialNumberBox" FontSize="16" Watermark="Enter number..." />
                                 <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto,Auto">
@@ -262,14 +298,37 @@
                         </Border>
                     </StackPanel>
                 </Grid>
+
+                <!-- Contacts Tab -->
+                <Grid x:Name="ContactsPanel" Grid.Row="2" RowDefinitions="Auto,*" IsVisible="False">
+                    <TextBox x:Name="ContactSearchBox" Margin="0,0,0,10" Watermark="Search contacts by name or number..." TextChanged="OnContactSearchChanged" />
+                    <ListBox x:Name="ContactsList" Grid.Row="1" Background="Transparent">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="models:ContactItem">
+                                <Border Background="{DynamicResource Card.Background}" BorderBrush="{DynamicResource Card.Border}" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,3">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <Border Width="36" Height="36" Margin="0,0,12,0" CornerRadius="18" Background="#4F8CFF">
+                                            <TextBlock Text="{Binding Initial}" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" />
+                                            <TextBlock Text="{Binding Number}" FontSize="12" Foreground="{DynamicResource Text.Secondary}" />
+                                        </StackPanel>
+                                        <Button Grid.Column="2" Margin="12,0,0,0" Content="Call" Tag="{Binding Number}" Background="#4F8CFF" Foreground="White" CornerRadius="8" VerticalAlignment="Center" Click="OnCallContact" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
             </Grid>
 
             <!-- 4. Photos View -->
             <Grid x:Name="PhotosView" RowDefinitions="Auto,*" IsVisible="False">
-                <Grid Grid.Row="0" Margin="0,0,0,16" ColumnDefinitions="*,Auto,Auto,Auto">
+                <Grid Grid.Row="0" Margin="0,0,0,16" ColumnDefinitions="*,Auto,Auto,Auto,Auto">
                     <StackPanel Spacing="2">
-                        <TextBlock Text="Photos" FontSize="22" FontWeight="Bold" Foreground="#F3F4F6" />
-                        <TextBlock Text="Recent photos from your Android gallery" FontSize="12" Foreground="#9CA3AF" />
+                        <TextBlock Text="Photos" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource Text.Primary}" />
+                        <TextBlock Text="Recent photos from your Android gallery" FontSize="12" Foreground="{DynamicResource Text.Secondary}" />
                     </StackPanel>
                     <ComboBox x:Name="PhotoSizeCombo" Grid.Column="1" Margin="0,0,8,0" SelectedIndex="1" SelectionChanged="OnPhotoSizeChanged">
                         <ComboBoxItem Content="Small" Tag="110,82" />
@@ -281,7 +340,8 @@
                         <ComboBoxItem Content="120 photos" Tag="120" />
                         <ComboBoxItem Content="250 photos" Tag="250" />
                     </ComboBox>
-                    <Button Grid.Column="3" Content="Refresh" CornerRadius="8" Click="OnRefreshPhotos" />
+                    <Button Grid.Column="3" Margin="0,0,8,0" Content="Refresh" CornerRadius="8" Click="OnRefreshPhotos" />
+                    <Button Grid.Column="4" Content="Camera Snapshot" CornerRadius="8" ToolTip.Tip="Capture a photo with the phone's camera" Click="OnCaptureCameraPhoto" />
                 </Grid>
 
                 <ScrollViewer Grid.Row="1">
@@ -293,10 +353,10 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="models:PhotoItem">
-                                <Border Width="{Binding TileWidth}" Margin="0,0,12,12" Background="#161A22" BorderBrush="#2A3140" BorderThickness="1" CornerRadius="10" Padding="8">
+                                <Border Width="{Binding TileWidth}" Margin="0,0,12,12" Background="{DynamicResource Card.Background}" BorderBrush="{DynamicResource Card.Border}" BorderThickness="1" CornerRadius="10" Padding="8">
                                     <StackPanel Spacing="6">
                                         <Image Source="{Binding ThumbnailBitmap}" Height="{Binding ThumbHeight}" Stretch="UniformToFill" />
-                                        <TextBlock Text="{Binding Name}" FontSize="11" Foreground="#D1D5DB" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Name}" FontSize="11" Foreground="{DynamicResource Text.Primary}" TextTrimming="CharacterEllipsis" />
                                         <Button Content="Save Full" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" FontSize="11" Tag="{Binding Id}" Click="OnSavePhoto" />
                                     </StackPanel>
                                 </Border>
@@ -310,36 +370,36 @@
             <Grid x:Name="FilesView" RowDefinitions="Auto,Auto,*" IsVisible="False">
                 <Grid Grid.Row="0" Margin="0,0,0,16" ColumnDefinitions="*,Auto,Auto">
                     <StackPanel Spacing="2">
-                        <TextBlock Text="File Sharing" FontSize="22" FontWeight="Bold" Foreground="#F3F4F6" />
-                        <TextBlock x:Name="DownloadsPathText" Text="Saved to ~/Downloads/NearLink" FontSize="12" Foreground="#9CA3AF" />
+                        <TextBlock Text="File Sharing" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource Text.Primary}" />
+                        <TextBlock x:Name="DownloadsPathText" Text="Saved to ~/Downloads/NearLink" FontSize="12" Foreground="{DynamicResource Text.Secondary}" />
                     </StackPanel>
                     <Button Grid.Column="1" Margin="0,0,8,0" Content="Open Folder" CornerRadius="8" Click="OnOpenDownloadsFolder" />
                     <Button Grid.Column="2" Content="Send File to Phone" Background="#4F8CFF" Foreground="White" CornerRadius="8" Click="OnSendFile" />
                 </Grid>
 
-                <Border x:Name="TransferProgressCard" Grid.Row="1" Margin="0,0,0,12" IsVisible="False" Background="#161A22" BorderBrush="#4F8CFF" BorderThickness="1" CornerRadius="10" Padding="14">
+                <Border x:Name="TransferProgressCard" Grid.Row="1" Margin="0,0,0,12" IsVisible="False" Background="{DynamicResource Card.Background}" BorderBrush="#4F8CFF" BorderThickness="1" CornerRadius="10" Padding="14">
                     <Grid ColumnDefinitions="*,Auto">
                         <StackPanel Spacing="6">
-                            <TextBlock x:Name="TransferDirectionText" Text="Sending" FontSize="12" Foreground="#93C5FD" />
-                            <TextBlock x:Name="TransferFileNameText" Text="file.bin" FontWeight="SemiBold" Foreground="#F3F4F6" />
+                            <TextBlock x:Name="TransferDirectionText" Text="Sending" FontSize="12" Foreground="{DynamicResource Accent}" />
+                            <TextBlock x:Name="TransferFileNameText" Text="file.bin" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" />
                             <ProgressBar x:Name="TransferProgressBar" Minimum="0" Maximum="100" Value="0" Height="6" />
                         </StackPanel>
-                        <TextBlock x:Name="TransferPercentText" Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center" FontWeight="Bold" Foreground="#F3F4F6" Text="0%" />
+                        <TextBlock x:Name="TransferPercentText" Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center" FontWeight="Bold" Foreground="{DynamicResource Text.Primary}" Text="0%" />
                     </Grid>
                 </Border>
 
                 <ListBox x:Name="FilesList" Grid.Row="2" Background="Transparent">
                     <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="models:FileTransferItem">
-                            <Border Background="#161A22" BorderBrush="#2A3140" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,3">
+                            <Border Background="{DynamicResource Card.Background}" BorderBrush="{DynamicResource Card.Border}" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,3">
                                 <Grid ColumnDefinitions="*,Auto">
                                     <StackPanel Spacing="2">
-                                        <TextBlock Text="{Binding FileName}" FontWeight="SemiBold" Foreground="#F3F4F6" />
-                                        <TextBlock Text="{Binding SavedPath}" FontSize="11" Foreground="#9CA3AF" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding FileName}" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" />
+                                        <TextBlock Text="{Binding SavedPath}" FontSize="11" Foreground="{DynamicResource Text.Secondary}" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" HorizontalAlignment="Right" Spacing="2">
                                         <TextBlock Text="{Binding Direction}" FontSize="12" Foreground="#4F8CFF" HorizontalAlignment="Right" />
-                                        <TextBlock Text="{Binding SizeLabel}" FontSize="11" Foreground="#9CA3AF" HorizontalAlignment="Right" />
+                                        <TextBlock Text="{Binding SizeLabel}" FontSize="11" Foreground="{DynamicResource Text.Secondary}" HorizontalAlignment="Right" />
                                     </StackPanel>
                                 </Grid>
                             </Border>
@@ -349,18 +409,62 @@
             </Grid>
 
             <!-- 6. Android Apps View (Grid) -->
-            <Grid x:Name="AppsView" RowDefinitions="Auto,*" IsVisible="False">
-                <Grid Grid.Row="0" Margin="0,0,0,16" ColumnDefinitions="*,180,Auto,Auto">
+            <Grid x:Name="AppsView" RowDefinitions="Auto,Auto,*" IsVisible="False">
+                <Grid Grid.Row="0" Margin="0,0,0,12" ColumnDefinitions="*,180,Auto,Auto">
                     <StackPanel Spacing="2">
-                        <TextBlock Text="Android Apps" FontSize="22" FontWeight="Bold" Foreground="#F3F4F6" />
-                        <TextBlock Text="Stream isolated app windows over Wireless ADB (scrcpy)" FontSize="12" Foreground="#9CA3AF" />
+                        <TextBlock Text="Android Apps" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource Text.Primary}" />
+                        <TextBlock Text="Stream isolated app windows over Wireless ADB (scrcpy)" FontSize="12" Foreground="{DynamicResource Text.Secondary}" />
                     </StackPanel>
                     <TextBox x:Name="AppSearchBox" Grid.Column="1" Margin="10,0" Watermark="Search apps..." VerticalAlignment="Center" TextChanged="OnAppSearchChanged" />
                     <Button Grid.Column="2" Margin="0,0,8,0" Content="Wireless ADB" CornerRadius="8" Click="OnEnableWirelessAdb" />
                     <Button Grid.Column="3" Content="Refresh Apps" CornerRadius="8" Click="OnRefreshApps" />
                 </Grid>
 
-                <ScrollViewer Grid.Row="1">
+                <Expander Grid.Row="1" Margin="0,0,0,12" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Header="Notification filters, ADB pairing &amp; scrcpy presets">
+                    <StackPanel Spacing="10">
+                        <TextBlock FontSize="12" Foreground="{DynamicResource Text.Secondary}" Text="Muted apps never mirror notifications to this PC:" />
+                        <ScrollViewer MaxHeight="130">
+                            <StackPanel x:Name="MuteAppsPanel" Spacing="2" />
+                        </ScrollViewer>
+                        <Button Click="OnApplyMuteList" Content="Apply mute list" CornerRadius="8" HorizontalAlignment="Left" />
+
+                        <TextBlock FontSize="12" Foreground="{DynamicResource Text.Secondary}" Text="Wireless debugging pairing (Android 11+):" />
+                        <Grid ColumnDefinitions="*,*,Auto">
+                            <TextBox x:Name="AdbPairPortBox" Margin="0,0,8,0" Watermark="Pairing port" />
+                            <TextBox x:Name="AdbPairCodeBox" Grid.Column="1" Margin="0,0,8,0" Watermark="6-digit pairing code" />
+                            <Button Grid.Column="2" Click="OnAdbPair" Content="Pair" CornerRadius="8" />
+                        </Grid>
+
+                        <TextBlock FontSize="12" Foreground="{DynamicResource Text.Secondary}" Text="scrcpy streaming presets:" />
+                        <Grid ColumnDefinitions="*,*,*,*" RowDefinitions="Auto,Auto">
+                            <ToggleSwitch x:Name="ScrcpyCurtainToggle" Grid.Row="0" Grid.Column="0" Margin="0,0,8,8" OnContent="Curtain on" OffContent="Curtain off" IsChecked="True" />
+                            <ComboBox x:Name="ScrcpyAudioCombo" Grid.Row="0" Grid.Column="1" Margin="0,0,8,8" SelectedIndex="0" HorizontalAlignment="Stretch">
+                                <ComboBoxItem Content="Audio: PC only" Tag="pc" />
+                                <ComboBoxItem Content="Audio: Phone only" Tag="phone" />
+                                <ComboBoxItem Content="Audio: Both" Tag="both" />
+                                <ComboBoxItem Content="Audio: Muted" Tag="off" />
+                            </ComboBox>
+                            <ComboBox x:Name="ScrcpyBitrateCombo" Grid.Row="0" Grid.Column="2" Margin="0,0,8,8" SelectedIndex="2" HorizontalAlignment="Stretch">
+                                <ComboBoxItem Content="2 Mbps" Tag="2M" />
+                                <ComboBoxItem Content="4 Mbps" Tag="4M" />
+                                <ComboBoxItem Content="8 Mbps" Tag="8M" />
+                                <ComboBoxItem Content="16 Mbps" Tag="16M" />
+                            </ComboBox>
+                            <ComboBox x:Name="ScrcpyFpsCombo" Grid.Row="0" Grid.Column="3" Margin="0,0,0,8" SelectedIndex="1" HorizontalAlignment="Stretch">
+                                <ComboBoxItem Content="30 FPS" Tag="30" />
+                                <ComboBoxItem Content="60 FPS" Tag="60" />
+                                <ComboBoxItem Content="90 FPS" Tag="90" />
+                            </ComboBox>
+                            <ComboBox x:Name="ScrcpyDisplayCombo" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Margin="0,0,8,0" SelectedIndex="0" HorizontalAlignment="Stretch">
+                                <ComboBoxItem Content="720 × 1440 · 410 × 820 window" Tag="720x1440/280,410,820" />
+                                <ComboBoxItem Content="1080 × 2400 · 480 × 960 window" Tag="1080x2400/420,480,960" />
+                                <ComboBoxItem Content="Native display (no overlay)" Tag="native" />
+                            </ComboBox>
+                        </Grid>
+                    </StackPanel>
+                </Expander>
+
+                <ScrollViewer Grid.Row="2">
                     <ItemsControl x:Name="AppsList">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
@@ -373,27 +477,55 @@
                                         Height="124"
                                         Margin="0,0,12,12"
                                         Padding="12"
-                                        Background="#161A22"
-                                        BorderBrush="#2A3140"
+                                        Background="{DynamicResource Card.Background}"
+                                        BorderBrush="{DynamicResource Card.Border}"
                                         BorderThickness="1"
                                         CornerRadius="12"
                                         Tag="{Binding PackageName}"
                                         ToolTip.Tip="{Binding PackageName}"
                                         Click="OnLaunchAndroidApp">
                                     <StackPanel HorizontalAlignment="Center" Spacing="10">
-                                        <Border Width="46" Height="46" HorizontalAlignment="Center" CornerRadius="12" Background="#4F8CFF" ClipToBounds="True">
+                                        <Border Width="46" Height="46" HorizontalAlignment="Center" CornerRadius="12" Background="Transparent" ClipToBounds="True">
                                             <Grid>
-                                                <TextBlock Text="{Binding Initial}" FontSize="18" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                <Image Width="46" Height="46" Source="{Binding IconBitmap}" Stretch="UniformToFill" />
+                                                <Border CornerRadius="12" Background="#4F8CFF" IsVisible="{Binding !HasIcon}">
+                                                    <TextBlock Text="{Binding Initial}" FontSize="18" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                                <Image Width="46" Height="46" Source="{Binding IconBitmap}" Stretch="Uniform" IsVisible="{Binding HasIcon}" />
                                             </Grid>
                                         </Border>
-                                        <TextBlock Text="{Binding Label}" MaxWidth="124" FontSize="12" FontWeight="SemiBold" Foreground="#F3F4F6" HorizontalAlignment="Center" TextAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Label}" MaxWidth="124" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" HorizontalAlignment="Center" TextAlignment="Center" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
                                 </Button>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </ScrollViewer>
+            </Grid>
+
+            <!-- 7. Clipboard History View -->
+            <Grid x:Name="ClipboardView" RowDefinitions="Auto,*" IsVisible="False">
+                <Grid Grid.Row="0" Margin="0,0,0,14" ColumnDefinitions="*,Auto,Auto">
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="Clipboard" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource Text.Primary}" />
+                        <TextBlock Text="Automatic two-way clipboard sync with the last 10 items" FontSize="12" Foreground="{DynamicResource Text.Secondary}" />
+                    </StackPanel>
+                    <ToggleSwitch x:Name="ClipboardWatchToggle" Grid.Column="1" Margin="10,0" VerticalAlignment="Center" OffContent="Paused" OnContent="Auto-sync" IsChecked="True" IsCheckedChanged="OnClipboardWatchToggled" />
+                    <Button Grid.Column="2" VerticalAlignment="Center" Content="Send PC clipboard" CornerRadius="8" Click="OnSendClipboard" />
+                </Grid>
+
+                <ListBox x:Name="ClipboardHistoryList" Grid.Row="1" Background="Transparent">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="models:ClipboardHistoryItem">
+                            <Border Background="{DynamicResource Card.Background}" BorderBrush="{DynamicResource Card.Border}" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,3">
+                                <Grid ColumnDefinitions="*,Auto,Auto">
+                                    <TextBlock VerticalAlignment="Center" Text="{Binding Preview}" Foreground="{DynamicResource Text.Primary}" TextWrapping="Wrap" />
+                                    <TextBlock Grid.Column="1" Margin="10,0" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource Text.Secondary}" Text="{Binding TimeLabel}" />
+                                    <Button Grid.Column="2" VerticalAlignment="Center" Content="Copy" Tag="{Binding Text}" CornerRadius="8" Click="OnCopyHistoryItem" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
             </Grid>
         </Grid>
     </Grid>

@@ -40,7 +40,9 @@ public partial class ScreenStreamWindow : Window
             {
                 byte[] bytes = Convert.FromBase64String(base64);
                 using var ms = new MemoryStream(bytes);
+                var old = ScreenImage.Source as IDisposable;
                 ScreenImage.Source = new Bitmap(ms);
+                old?.Dispose();
                 WaitingText.IsVisible = false;
             }
             catch

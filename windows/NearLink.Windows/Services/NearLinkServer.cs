@@ -1,8 +1,11 @@
 using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Authentication;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using NearLink_Windows.Models;
@@ -20,7 +23,11 @@ public sealed class NearLinkServer : IDisposable
     private Dictionary<string, string> _trustedTokens = new(StringComparer.Ordinal);
     private TcpListener? _tcpListener;
     private TcpClient? _activeClient;
-    private NetworkStream? _activeStream;
+    private SslStream? _activeStream;
+    private X509Certificate2? _serverCertificate;
+    private readonly Dictionary<string, FileStream> _inboundChunks = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _inboundChunkNames = new(StringComparer.Ordinal);
+    private CancellationTokenSource? _transferCts;
 
     public string DeviceId { get; } = Environment.MachineName + "-" + Environment.UserName;
     public string DeviceName { get; } = Environment.MachineName;
@@ -43,6 +50,9 @@ public sealed class NearLinkServer : IDisposable
     public event Action<List<CallEventModel>>? CallLogReceived;
     public event Action<CallEventModel>? CallEventReceived;
     public event Action<List<AndroidAppItem>>? AppsReceived;
+    public event Action<List<ContactItem>>? ContactsReceived;
+    public event Action<MediaStateModel>? MediaStateReceived;
+    public event Action<string, string>? CameraPhotoReceived;
     public event Action<string>? WallpaperReceived;
     public event Action<string>? ScreenFrameReceived;
     public event Action<string, string, int>? TransferProgress;
@@ -51,6 +61,7 @@ public sealed class NearLinkServer : IDisposable
     public void Start()
     {
         LoadTrustedDevices();
+        _serverCertificate = CreateServerCertificate();
         _tcpListener = new TcpListener(IPAddress.Any, NearLinkPorts.ControlTcpPort);
         _tcpListener.Start();
 
@@ -76,6 +87,32 @@ public sealed class NearLinkServer : IDisposable
     {
         PairingPin = GeneratePin();
         LogMessage?.Invoke($"New pairing PIN: {PairingPin}");
+    }
+
+    public IReadOnlyList<string> GetTrustedDevices() => _trustedTokens.Keys.ToList();
+
+    public void RemoveTrustedDevice(string deviceId)
+    {
+        if (_trustedTokens.Remove(deviceId))
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(_trustedFile)!);
+                File.WriteAllText(_trustedFile, JsonSerializer.Serialize(_trustedTokens, NearLinkJsonContext.Default.DictionaryStringString));
+            }
+            catch
+            {
+            }
+            LogMessage?.Invoke($"Unpaired {deviceId}");
+        }
+    }
+
+    public string GetPairingQrPayload() =>
+        $"nearlink://pair?ip={GetLocalIpAddress()}&port={NearLinkPorts.ControlTcpPort}&pin={PairingPin}&name={Uri.EscapeDataString(DeviceName)}";
+
+    public void CancelActiveTransfer()
+    {
+        try { _transferCts?.Cancel(); } catch { }
     }
 
     public async Task SendSetModeAsync(string ringerMode, bool dndEnabled)
@@ -128,17 +165,65 @@ public sealed class NearLinkServer : IDisposable
     public async Task SendFileAsync(string filePath)
     {
         string fileName = Path.GetFileName(filePath);
-        TransferProgress?.Invoke(fileName, "Sending", 15);
-        byte[] bytes = await File.ReadAllBytesAsync(filePath, _cts.Token);
-        TransferProgress?.Invoke(fileName, "Sending", 65);
-        await SendAsync(new WireMessage
+        await _sendLock.WaitAsync(_cts.Token);
+        _transferCts?.Dispose();
+        _transferCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+        var xferCt = _transferCts.Token;
+        try
         {
-            Type = "file_transfer",
-            FileName = fileName,
-            Base64Data = Convert.ToBase64String(bytes),
-        });
-        TransferProgress?.Invoke(fileName, "Sending", 100);
+            var stream = _activeStream;
+            if (stream is null)
+            {
+                return;
+            }
+            long totalSize = new FileInfo(filePath).Length;
+            int totalChunks = totalSize > 0 ? (int)((totalSize + ChunkSize - 1) / ChunkSize) : 1;
+            string transferId = $"{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}-{fileName.GetHashCode():X}";
+            await using var file = File.OpenRead(filePath);
+            byte[] buffer = new byte[ChunkSize];
+            int seq = 0;
+            long sent = 0;
+            while (true)
+            {
+                int n = await file.ReadAsync(buffer.AsMemory(0, buffer.Length), xferCt);
+                if (n <= 0 && seq > 0)
+                {
+                    break;
+                }
+                await WireFraming.WriteChunkAsync(stream, new WireMessage
+                {
+                    Type = "file_chunk",
+                    TransferId = transferId,
+                    FileName = fileName,
+                    Seq = seq,
+                    TotalChunks = totalChunks,
+                }, buffer.AsMemory(0, n), xferCt);
+                sent += n;
+                seq++;
+                TransferProgress?.Invoke(fileName, "Sending", totalSize > 0 ? (int)(sent * 100 / totalSize) : 100);
+                if (n == 0)
+                {
+                    break;
+                }
+            }
+            TransferProgress?.Invoke(fileName, "Sending", 100);
+        }
+        catch (OperationCanceledException)
+        {
+            TransferProgress?.Invoke(fileName, "Cancelled", 100);
+            LogMessage?.Invoke($"Cancelled sending {fileName}");
+        }
+        catch (Exception ex)
+        {
+            LogMessage?.Invoke($"Send failed: {ex.Message}");
+        }
+        finally
+        {
+            _sendLock.Release();
+        }
     }
+
+    private const int ChunkSize = 512 * 1024;
 
     public async Task RequestPhotosAsync(int limit = 120) =>
         await SendAsync(new WireMessage { Type = "photos_request", Limit = limit });
@@ -161,6 +246,24 @@ public sealed class NearLinkServer : IDisposable
     public async Task RequestAppsAsync() =>
         await SendAsync(new WireMessage { Type = "apps_request" });
 
+    public async Task RequestContactsAsync() =>
+        await SendAsync(new WireMessage { Type = "contacts_request" });
+
+    public async Task SendSetVolumeAsync(int volume) =>
+        await SendAsync(new WireMessage { Type = "set_volume", Volume = volume });
+
+    public async Task SendRingPhoneAsync(int seconds = 12) =>
+        await SendAsync(new WireMessage { Type = "ring_phone", DurationMs = seconds * 1000 });
+
+    public async Task RequestCameraCaptureAsync() =>
+        await SendAsync(new WireMessage { Type = "camera_capture" });
+
+    public async Task SendMutedAppsAsync(IEnumerable<string> packages) =>
+        await SendAsync(new WireMessage { Type = "set_muted_apps", MutedApps = packages.ToList() });
+
+    public async Task SendClipboardWatchAsync(bool enabled) =>
+        await SendAsync(new WireMessage { Type = "clipboard_watch", Enabled = enabled });
+
     public async Task StartScreenStreamAsync(string? packageName = null) =>
         await SendAsync(new WireMessage { Type = "screen_stream_start", PackageName = packageName });
 
@@ -181,15 +284,14 @@ public sealed class NearLinkServer : IDisposable
 
     private async Task SendAsync(WireMessage msg)
     {
-        var stream = _activeStream;
-        if (stream is null)
-        {
-            return;
-        }
-
         await _sendLock.WaitAsync(_cts.Token);
         try
         {
+            var stream = _activeStream;
+            if (stream is null)
+            {
+                return;
+            }
             await WireFraming.WriteMessageAsync(stream, msg, _cts.Token);
         }
         catch (Exception ex)
@@ -281,7 +383,22 @@ public sealed class NearLinkServer : IDisposable
         using (client)
         {
             client.NoDelay = true;
-            using var stream = client.GetStream();
+            using var raw = client.GetStream();
+            using var stream = new SslStream(raw, leaveInnerStreamOpen: false);
+            try
+            {
+                await stream.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
+                {
+                    ServerCertificate = _serverCertificate,
+                    ClientCertificateRequired = false,
+                    EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+                }, ct);
+            }
+            catch (Exception ex)
+            {
+                LogMessage?.Invoke($"TLS handshake failed: {ex.Message}");
+                return;
+            }
 
             var first = await WireFraming.ReadMessageAsync(stream, ct);
             if (first is null)
@@ -370,7 +487,19 @@ public sealed class NearLinkServer : IDisposable
                     {
                         break;
                     }
-                    DispatchIncoming(peerName, msg);
+                    if (msg.Type == "file_chunk")
+                    {
+                        var rawChunk = await WireFraming.ReadRawAsync(stream, msg.Length ?? 0, ct);
+                        if (rawChunk is null)
+                        {
+                            break;
+                        }
+                        ReceiveChunk(msg, rawChunk);
+                    }
+                    else
+                    {
+                        DispatchIncoming(peerName, msg);
+                    }
                 }
                 heartbeatCts.Cancel();
             }
@@ -383,6 +512,14 @@ public sealed class NearLinkServer : IDisposable
             }
             finally
             {
+                foreach (var kv in _inboundChunks.ToList())
+                {
+                    try { kv.Value.Dispose(); } catch { }
+                    _inboundChunks.Remove(kv.Key);
+                    _inboundChunkNames.Remove(kv.Key);
+                    string part = Path.Combine(DownloadsFolder, $".{kv.Key}.part");
+                    try { if (File.Exists(part)) File.Delete(part); } catch { }
+                }
                 if (ReferenceEquals(_activeStream, stream))
                 {
                     _activeStream = null;
@@ -410,6 +547,7 @@ public sealed class NearLinkServer : IDisposable
                     IsCharging = msg.IsCharging ?? false,
                     RingerMode = msg.RingerMode ?? "normal",
                     DndEnabled = msg.DndEnabled ?? false,
+                    VolumePercent = msg.Volume ?? -1,
                 });
                 break;
 
@@ -424,6 +562,18 @@ public sealed class NearLinkServer : IDisposable
                     Timestamp = msg.Timestamp ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     CanReply = msg.CanReply ?? false,
                     AppIconBase64 = msg.AppIconBase64,
+                    GroupCount = msg.GroupCount ?? 1,
+                });
+                break;
+
+            case "media_state":
+                MediaStateReceived?.Invoke(new MediaStateModel
+                {
+                    Title = msg.MediaTitle ?? string.Empty,
+                    Artist = msg.MediaArtist ?? string.Empty,
+                    Album = msg.MediaAlbum ?? string.Empty,
+                    IsPlaying = msg.MediaIsPlaying ?? false,
+                    AlbumArtBase64 = msg.MediaArtBase64,
                 });
                 break;
 
@@ -465,8 +615,15 @@ public sealed class NearLinkServer : IDisposable
             case "photo_full_response":
                 if (!string.IsNullOrEmpty(msg.FileName) && !string.IsNullOrEmpty(msg.Base64Data))
                 {
-                    var path = SaveBytesToDownloads(msg.FileName, Convert.FromBase64String(msg.Base64Data));
-                    PhotoSaved?.Invoke(msg.FileName, path);
+                    try
+                    {
+                        var path = SaveBytesToDownloads(msg.FileName, Convert.FromBase64String(msg.Base64Data));
+                        PhotoSaved?.Invoke(msg.FileName, path);
+                    }
+                    catch (Exception ex)
+                    {
+                        LogMessage?.Invoke($"Photo decode failed: {ex.Message}");
+                    }
                 }
                 break;
 
@@ -490,6 +647,7 @@ public sealed class NearLinkServer : IDisposable
                     State = msg.State ?? "idle",
                     Number = msg.Number ?? string.Empty,
                     CallerName = msg.CallerName ?? string.Empty,
+                    Timestamp = msg.Timestamp ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 });
                 break;
 
@@ -500,6 +658,20 @@ public sealed class NearLinkServer : IDisposable
                 }
                 break;
 
+            case "contacts_response":
+                if (msg.Contacts is not null)
+                {
+                    ContactsReceived?.Invoke(msg.Contacts);
+                }
+                break;
+
+            case "camera_response":
+                if (!string.IsNullOrEmpty(msg.Base64Data))
+                {
+                    CameraPhotoReceived?.Invoke(msg.FileName ?? $"camera_{DateTime.Now:HHmmss}.jpg", msg.Base64Data);
+                }
+                break;
+
             case "screen_frame":
                 if (!string.IsNullOrEmpty(msg.Base64Data))
                 {
@@ -507,6 +679,114 @@ public sealed class NearLinkServer : IDisposable
                 }
                 break;
         }
+    }
+
+    private void ReceiveChunk(WireMessage msg, byte[] data)
+    {
+        string transferId = msg.TransferId ?? string.Empty;
+        string fileName = msg.FileName ?? "file.bin";
+        if (string.IsNullOrEmpty(transferId))
+        {
+            return;
+        }
+        try
+        {
+            int seq = msg.Seq ?? 0;
+            int total = msg.TotalChunks ?? 1;
+            if (seq == 0)
+            {
+                Directory.CreateDirectory(DownloadsFolder);
+                string temp = Path.Combine(DownloadsFolder, $".{transferId}.part");
+                var fs = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None);
+                if (_inboundChunks.TryGetValue(transferId, out var old))
+                {
+                    old.Dispose();
+                }
+                _inboundChunks[transferId] = fs;
+                _inboundChunkNames[transferId] = fileName;
+            }
+            if (_inboundChunks.TryGetValue(transferId, out var stream))
+            {
+                stream.Write(data, 0, data.Length);
+                TransferProgress?.Invoke(fileName, "Receiving", total > 0 ? (seq + 1) * 100 / total : 50);
+                if (seq + 1 >= total)
+                {
+                    stream.Dispose();
+                    _inboundChunks.Remove(transferId);
+                    _inboundChunkNames.Remove(transferId, out var name);
+                    string safe = Path.GetFileName(name ?? fileName);
+                    string target = Path.Combine(DownloadsFolder, safe);
+                    if (File.Exists(target))
+                    {
+                        string stem = Path.GetFileNameWithoutExtension(safe);
+                        string ext = Path.GetExtension(safe);
+                        target = Path.Combine(DownloadsFolder, $"{stem}_{DateTime.Now:yyyyMMdd_HHmmss}{ext}");
+                    }
+                    File.Move(Path.Combine(DownloadsFolder, $".{transferId}.part"), target);
+                    long size = new FileInfo(target).Length;
+                    FileReceived?.Invoke(new FileTransferItem
+                    {
+                        FileName = Path.GetFileName(target),
+                        Direction = "Received",
+                        SizeLabel = FormatSize(size),
+                        SavedPath = target,
+                    });
+                    TransferProgress?.Invoke(fileName, "Receiving", 100);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            LogMessage?.Invoke($"Chunk receive failed: {ex.Message}");
+        }
+    }
+
+    private static X509Certificate2 CreateServerCertificate()
+    {
+        string certPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "NearLink",
+            "server_cert.pfx");
+        try
+        {
+            if (File.Exists(certPath))
+            {
+                var loaded = X509CertificateLoader.LoadPkcs12FromFile(certPath, password: null);
+                if (loaded.NotAfter > DateTime.UtcNow.AddDays(7))
+                {
+                    return loaded;
+                }
+                loaded.Dispose();
+            }
+        }
+        catch
+        {
+        }
+
+        using var rsa = RSA.Create(2048);
+        var request = new CertificateRequest(
+            "CN=NearLink Local Server",
+            rsa,
+            HashAlgorithmName.SHA256,
+            RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, false));
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(
+            X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, false));
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(
+            new OidCollection { new("1.3.6.1.5.5.7.3.1") }, false));
+        using var cert = request.CreateSelfSigned(
+            DateTimeOffset.UtcNow.AddDays(-1),
+            DateTimeOffset.UtcNow.AddYears(5));
+        byte[] pfx = cert.Export(X509ContentType.Pfx);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(certPath)!);
+            File.WriteAllBytes(certPath, pfx);
+        }
+        catch
+        {
+        }
+        return X509CertificateLoader.LoadPkcs12(pfx, password: null);
     }
 
     private void SaveReceivedFile(string fileName, string base64Data)
@@ -612,6 +892,11 @@ public sealed class NearLinkServer : IDisposable
         _cts.Cancel();
         _tcpListener?.Stop();
         _activeClient?.Dispose();
+        foreach (var fs in _inboundChunks.Values)
+        {
+            try { fs.Dispose(); } catch { }
+        }
+        _serverCertificate?.Dispose();
         _cts.Dispose();
         _sendLock.Dispose();
     }
