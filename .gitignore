@@ -4,4 +4,20 @@
 **/build/
 android/local.properties
 android/release.keystore
+relay/node_modules/
+relay/.wrangler/
+
+# Build artifacts and packaging output
+out/
+*.msix
+*.msixbundle
+*.apk
+*.aab
+
+# Signing material (never commit)
+*.pfx
+*.cer
+*.p12
+*.keystore
+
 *.log

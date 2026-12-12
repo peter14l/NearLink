@@ -371,12 +371,39 @@ public sealed class WireMessage
 
     [JsonPropertyName("durationMs")]
     public long? DurationMs { get; set; }
+
+    [JsonPropertyName("relayUrl")]
+    public string? RelayUrl { get; set; }
+
+    [JsonPropertyName("relayRoom")]
+    public string? RelayRoom { get; set; }
+
+    [JsonPropertyName("relayToken")]
+    public string? RelayToken { get; set; }
+}
+
+/// <summary>
+/// Relay slot shared with the phone at pairing time. The URL is the deployed
+/// Cloudflare Worker; room/token are generated locally and never leave the two
+/// devices except as part of the TLS-protected pairing exchange.
+/// </summary>
+public sealed class RelayConfig
+{
+    [JsonPropertyName("url")]
+    public string Url { get; set; } = string.Empty;
+
+    [JsonPropertyName("room")]
+    public string Room { get; set; } = string.Empty;
+
+    [JsonPropertyName("token")]
+    public string Token { get; set; } = string.Empty;
 }
 
 [JsonSourceGenerationOptions(
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(WireMessage))]
+[JsonSerializable(typeof(RelayConfig))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
 internal partial class NearLinkJsonContext : JsonSerializerContext
 {

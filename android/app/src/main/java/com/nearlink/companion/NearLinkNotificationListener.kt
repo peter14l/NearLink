@@ -73,8 +73,11 @@ class NearLinkNotificationListener : NotificationListenerService() {
         if (NearLinkService.isPackageMuted(this, sbn.packageName)) return
 
         val extras = sbn.notification.extras
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        val title = (extras.getCharSequence(Notification.EXTRA_TITLE)
+            ?: extras.getCharSequence(Notification.EXTRA_TITLE_BIG))?.toString().orEmpty()
+        val text = (extras.getCharSequence(Notification.EXTRA_TEXT)
+            ?: extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+            ?: extras.getCharSequence(Notification.EXTRA_SUB_TEXT))?.toString().orEmpty()
         if (title.isBlank() && text.isBlank()) return
 
         val isMedia = sbn.notification.category == Notification.CATEGORY_TRANSPORT ||

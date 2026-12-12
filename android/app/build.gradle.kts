@@ -63,4 +63,6 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.navigation:navigation-compose:2.8.3")
+    // WebSocket client for the optional internet relay (wss only).
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }

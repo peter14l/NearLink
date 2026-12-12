@@ -32,13 +32,26 @@ public sealed class NearLinkServer : IDisposable
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "NearLink",
         "last_peer_ip.txt");
+    private readonly string _relayFile = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "NearLink",
+        "relay.json");
     private string? _lastPeerIp;
     private CancellationTokenSource? _transferCts;
+    private RelayConfig _relayConfig = new();
+    private RelayTunnel? _relayTunnel;
 
     public string DeviceId { get; } = Environment.MachineName + "-" + Environment.UserName;
     public string DeviceName { get; } = Environment.MachineName;
     public string PairingPin { get; private set; } = GeneratePin();
     public string? PeerIpAddress { get; private set; }
+
+    public bool RelayEnabled => !string.IsNullOrWhiteSpace(_relayConfig.Url);
+    public string? RelayUrl => RelayEnabled ? _relayConfig.Url : null;
+    public string RelayRoom => _relayConfig.Room;
+
+    /// <summary>Human-readable relay state for the settings card. Fired on a background thread.</summary>
+    public event Action<string>? RelayStatusChanged;
 
     public string DownloadsFolder { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
@@ -67,10 +80,25 @@ public sealed class NearLinkServer : IDisposable
     public void Start()
     {
         LoadTrustedDevices();
-        try { if (File.Exists(_lastPeerIpFile)) _lastPeerIp = File.ReadAllText(_lastPeerIpFile).Trim(); } catch { }
+        try
+        {
+            if (File.Exists(_lastPeerIpFile))
+            {
+                string saved = File.ReadAllText(_lastPeerIpFile).Trim();
+                // Older builds could persist the relay's loopback address here.
+                if (IPAddress.TryParse(saved, out var savedIp) && !IPAddress.IsLoopback(savedIp))
+                {
+                    _lastPeerIp = saved;
+                }
+            }
+        }
+        catch { }
         _serverCertificate = CreateServerCertificate();
         _tcpListener = new TcpListener(IPAddress.Any, NearLinkPorts.ControlTcpPort);
         _tcpListener.Start();
+
+        LoadRelayConfig();
+        RestartRelayTunnel();
 
         _ = Task.Run(() => RunDiscoveryLoopAsync(_cts.Token));
         _ = Task.Run(() => RunAcceptLoopAsync(_cts.Token));
@@ -434,8 +462,25 @@ public sealed class NearLinkServer : IDisposable
                 return;
             }
 
+            bool viaRelay = client.Client.RemoteEndPoint is IPEndPoint remote &&
+                            IPAddress.IsLoopback(remote.Address);
             string peerName = first.DeviceName ?? "Android Phone";
             string peerId = first.DeviceId ?? peerName;
+
+            // Pairing is a local trust ceremony: the 6-digit PIN never travels
+            // over the internet, so a relayed connection may only present an
+            // existing token.
+            if (first.Type == "pair_request" && viaRelay)
+            {
+                await WireFraming.WriteMessageAsync(stream, new WireMessage
+                {
+                    Type = "pair_response",
+                    Accepted = false,
+                }, ct);
+                LogMessage?.Invoke($"Rejected internet pairing from {peerName} — pair on the same Wi-Fi first");
+                return;
+            }
+
             if (first.Type == "pair_request")
             {
                 bool ok = string.Equals(first.Pin?.Trim(), PairingPin, StringComparison.Ordinal);
@@ -451,6 +496,9 @@ public sealed class NearLinkServer : IDisposable
                     DeviceId = DeviceId,
                     DeviceName = DeviceName,
                     AuthToken = token,
+                    RelayUrl = RelayUrl,
+                    RelayRoom = RelayEnabled ? _relayConfig.Room : null,
+                    RelayToken = RelayEnabled ? _relayConfig.Token : null,
                 }, ct);
 
                 if (!ok)
@@ -472,6 +520,9 @@ public sealed class NearLinkServer : IDisposable
                     Accepted = trusted,
                     DeviceId = DeviceId,
                     DeviceName = DeviceName,
+                    RelayUrl = RelayUrl,
+                    RelayRoom = RelayEnabled ? _relayConfig.Room : null,
+                    RelayToken = RelayEnabled ? _relayConfig.Token : null,
                 }, ct);
                 if (!trusted)
                 {
@@ -487,19 +538,28 @@ public sealed class NearLinkServer : IDisposable
             _activeClient?.Dispose();
             _activeClient = client;
             _activeStream = stream;
-            PeerIpAddress = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString();
-            if (!string.IsNullOrEmpty(PeerIpAddress))
+            if (!viaRelay)
             {
-                _lastPeerIp = PeerIpAddress;
-                try
+                PeerIpAddress = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString();
+                if (!string.IsNullOrEmpty(PeerIpAddress))
                 {
-                    Directory.CreateDirectory(Path.GetDirectoryName(_lastPeerIpFile)!);
-                    File.WriteAllText(_lastPeerIpFile, PeerIpAddress);
+                    _lastPeerIp = PeerIpAddress;
+                    try
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(_lastPeerIpFile)!);
+                        File.WriteAllText(_lastPeerIpFile, PeerIpAddress);
+                    }
+                    catch { }
                 }
-                catch { }
+            }
+            else
+            {
+                // Keep the last LAN address: it is what discovery re-announces to.
+                PeerIpAddress = null;
+                RelayStatusChanged?.Invoke("Phone connected over internet");
             }
 
-            LogMessage?.Invoke($"Connected to {peerName}");
+            LogMessage?.Invoke(viaRelay ? $"Connected to {peerName} (internet relay)" : $"Connected to {peerName}");
             StatusChanged?.Invoke(new DeviceStatusModel
             {
                 DeviceName = peerName,
@@ -567,6 +627,12 @@ public sealed class NearLinkServer : IDisposable
                         DeviceName = "Not connected",
                         IsConnected = false,
                     });
+                    if (viaRelay)
+                    {
+                        RelayStatusChanged?.Invoke(_relayTunnel?.IsConnected == true
+                            ? "Relay tunnel up — waiting for phone"
+                            : "Relay reconnecting...");
+                    }
                 }
             }
         }
@@ -925,9 +991,165 @@ public sealed class NearLinkServer : IDisposable
     private static string GeneratePin() =>
         RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
 
+    private static string RandomToken(int bytes) =>
+        Convert.ToHexString(RandomNumberGenerator.GetBytes(bytes)).ToLowerInvariant();
+
+    private void LoadRelayConfig()
+    {
+        try
+        {
+            if (File.Exists(_relayFile))
+            {
+                var loaded = JsonSerializer.Deserialize(
+                    File.ReadAllText(_relayFile),
+                    NearLinkJsonContext.Default.RelayConfig);
+                if (loaded is not null)
+                {
+                    // A hand-edited or older file may contain nulls.
+                    _relayConfig = new RelayConfig
+                    {
+                        Url = loaded.Url ?? string.Empty,
+                        Room = loaded.Room ?? string.Empty,
+                        Token = loaded.Token ?? string.Empty,
+                    };
+                }
+            }
+        }
+        catch
+        {
+            _relayConfig = new RelayConfig();
+        }
+
+        bool dirty = false;
+        if (_relayConfig.Room.Length < 16)
+        {
+            _relayConfig.Room = RandomToken(16);
+            dirty = true;
+        }
+        if (_relayConfig.Token.Length < 16)
+        {
+            _relayConfig.Token = RandomToken(32);
+            dirty = true;
+        }
+        if (dirty)
+        {
+            SaveRelayConfig();
+        }
+    }
+
+    private void SaveRelayConfig()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_relayFile)!);
+            File.WriteAllText(
+                _relayFile,
+                JsonSerializer.Serialize(_relayConfig, NearLinkJsonContext.Default.RelayConfig));
+        }
+        catch
+        {
+        }
+    }
+
+    /// <summary>
+    /// Enables or disables the internet relay. An empty URL turns it off.
+    /// Returns false when the URL is not a valid http(s)/ws(s) endpoint.
+    /// </summary>
+    public bool ConfigureRelay(string? url)
+    {
+        string trimmed = (url ?? string.Empty).Trim();
+        if (trimmed.Length == 0)
+        {
+            _relayConfig.Url = string.Empty;
+            SaveRelayConfig();
+            RestartRelayTunnel();
+            return true;
+        }
+
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var parsed) ||
+            (parsed.Scheme != "https" && parsed.Scheme != "http" &&
+             parsed.Scheme != "wss" && parsed.Scheme != "ws"))
+        {
+            RelayStatusChanged?.Invoke("Relay URL must start with https:// (or wss://)");
+            return false;
+        }
+
+        _relayConfig.Url = trimmed.TrimEnd('/');
+        if (_relayConfig.Room.Length < 16)
+        {
+            _relayConfig.Room = RandomToken(16);
+        }
+        if (_relayConfig.Token.Length < 16)
+        {
+            _relayConfig.Token = RandomToken(32);
+        }
+        SaveRelayConfig();
+        RestartRelayTunnel();
+        return true;
+    }
+
+    private void RestartRelayTunnel()
+    {
+        StopRelayTunnel();
+
+        if (!RelayEnabled)
+        {
+            RelayStatusChanged?.Invoke("Relay off — LAN only");
+            return;
+        }
+
+        Uri endpoint;
+        try
+        {
+            var builder = new UriBuilder(_relayConfig.Url!);
+            if (builder.Scheme == "https")
+            {
+                builder.Scheme = "wss";
+            }
+            else if (builder.Scheme == "http")
+            {
+                builder.Scheme = "ws";
+            }
+
+            string path = builder.Path.TrimEnd('/');
+            builder.Path = $"{path}/v1/ws/{_relayConfig.Room}";
+            builder.Query = $"role=pc&token={Uri.EscapeDataString(_relayConfig.Token)}";
+            endpoint = builder.Uri;
+        }
+        catch
+        {
+            RelayStatusChanged?.Invoke("Relay URL is invalid");
+            return;
+        }
+
+        var tunnel = new RelayTunnel(
+            endpoint,
+            NearLinkPorts.ControlTcpPort,
+            message => RelayStatusChanged?.Invoke(message));
+        tunnel.ConnectionChanged += up => RelayStatusChanged?.Invoke(
+            up ? "Relay tunnel up — waiting for phone" : "Relay reconnecting...");
+        _relayTunnel = tunnel;
+        RelayStatusChanged?.Invoke("Relay connecting...");
+        tunnel.Start();
+    }
+
+    private void StopRelayTunnel()
+    {
+        var tunnel = _relayTunnel;
+        _relayTunnel = null;
+        try
+        {
+            tunnel?.Dispose();
+        }
+        catch
+        {
+        }
+    }
+
     public void Dispose()
     {
         _cts.Cancel();
+        StopRelayTunnel();
         _tcpListener?.Stop();
         _activeClient?.Dispose();
         foreach (var fs in _inboundChunks.Values)

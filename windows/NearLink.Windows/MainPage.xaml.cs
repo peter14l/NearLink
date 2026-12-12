@@ -1,7 +1,9 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
+using System.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -49,6 +51,7 @@ public sealed partial class MainPage : Page
     private bool _suppressVolumeSlider;
     private int _lastSentVolume = -1;
     private bool _nativeToastEnabled = true;
+    private bool _nativeToastRegistered;
     private int _nativeToastWrites;
     private int _inAppToastCount;
     private bool _clipboardWatchEnabled = true;
@@ -103,12 +106,24 @@ public sealed partial class MainPage : Page
         _server.WallpaperReceived += b64 => DispatcherQueue.TryEnqueue(() => LoadWallpaperAsync(b64));
         _server.TransferProgress += (name, dir, pct) => DispatcherQueue.TryEnqueue(() => UpdateTransferCard(name, dir, pct));
         _server.LogMessage += msg => DispatcherQueue.TryEnqueue(() => StatusLogText.Text = msg);
+        _server.RelayStatusChanged += msg => DispatcherQueue.TryEnqueue(() => RelayStatusText.Text = msg);
 
         try
         {
-            AppNotificationManager.Default.NotificationInvoked += OnNativeNotificationInvoked;
-            string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
-            AppNotificationManager.Default.Register("NearLink", new Uri(iconPath));
+            if (AppNotificationManager.IsSupported())
+            {
+                AppNotificationManager.Default.NotificationInvoked += OnNativeNotificationInvoked;
+                if (HasPackageIdentity())
+                {
+                    AppNotificationManager.Default.Register();
+                }
+                else
+                {
+                    string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
+                    AppNotificationManager.Default.Register("NearLink", new Uri(iconPath));
+                }
+                _nativeToastRegistered = true;
+            }
         }
         catch (Exception ex)
         {
@@ -122,6 +137,12 @@ public sealed partial class MainPage : Page
         }
 
         _server.Start();
+
+        if (RelayUrlBox is not null)
+        {
+            RelayUrlBox.Text = _server.RelayUrl ?? string.Empty;
+            RelayStatusText.Text = _server.RelayEnabled ? "Relay starting..." : "Relay off — LAN only";
+        }
 
         App.ExternalFileRequested += path => DispatcherQueue.TryEnqueue(async () => await SendOrQueueFileAsync(path));
         App.ExternalTextRequested += text => DispatcherQueue.TryEnqueue(async () => await SendOrQueueTextAsync(text));
@@ -225,7 +246,11 @@ public sealed partial class MainPage : Page
         var existing = _allNotifications.FirstOrDefault(n => n.Id == item.Id);
         bool isDuplicateContent = existing is not null && existing.Title == item.Title && existing.Text == item.Text;
 
-        _allNotifications.RemoveAll(n => n.Id == item.Id);
+        if (isDuplicateContent)
+        {
+            return;
+        }
+
         _allNotifications.Insert(0, item);
         if (_allNotifications.Count > 100)
         {
@@ -279,14 +304,44 @@ public sealed partial class MainPage : Page
         }
     }
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetCurrentPackageFullName(ref int packageFullNameLength, StringBuilder? packageFullName);
+
+    private static bool HasPackageIdentity()
+    {
+        int length = 0;
+        int rc = GetCurrentPackageFullName(ref length, null);
+        return rc != 15700; // APPMODEL_ERROR_NO_PACKAGE
+    }
+
+    private void ShowFallbackPopup(NotificationItem item)
+    {
+        var popup = new NotificationPopupWindow(
+            item,
+            _server.SendNotificationReplyAsync,
+            id =>
+            {
+                RemoveNotification(id);
+                return _server.SendNotificationDismissAsync(id);
+            });
+        popup.Activate();
+    }
+
     private void ShowNativeToast(NotificationItem item)
     {
+        if (!_nativeToastRegistered)
+        {
+            ShowFallbackPopup(item);
+            return;
+        }
+
         try
         {
             var setting = AppNotificationManager.Default.Setting;
             if (setting != AppNotificationSetting.Enabled)
             {
                 StatusLogText.Text = $"Windows notifications disabled ({setting}) — enable in Windows Settings";
+                ShowFallbackPopup(item);
                 return;
             }
 
@@ -322,6 +377,7 @@ public sealed partial class MainPage : Page
         catch (Exception ex)
         {
             StatusLogText.Text = $"Toast error: {ex.Message}";
+            ShowFallbackPopup(item);
         }
     }
 
@@ -556,6 +612,11 @@ public sealed partial class MainPage : Page
     private void OnReplyKeyDown(object sender, KeyRoutedEventArgs e)
     {
         if (e.Key != VirtualKey.Enter)
+        {
+            return;
+        }
+        var shiftState = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift);
+        if ((int)shiftState != 0)
         {
             return;
         }
@@ -1107,7 +1168,8 @@ public sealed partial class MainPage : Page
             });
         }
 
-        string scrcpyArgs = BuildScrcpyArgs(pkg);
+        string? serial = ResolveAdbSerial(adbExe, _server.PeerIpAddress);
+        string scrcpyArgs = BuildScrcpyArgs(pkg, serial);
         Process.Start(new ProcessStartInfo
         {
             FileName = scrcpyExe,
@@ -1115,7 +1177,7 @@ public sealed partial class MainPage : Page
             UseShellExecute = false,
             CreateNoWindow = true,
         });
-        StatusLogText.Text = $"Streaming {pkg}";
+        StatusLogText.Text = serial is null ? $"Streaming {pkg}" : $"Streaming {pkg} ({serial})";
     }
 
     private static string? FindAdbExecutable(string? scrcpyExe)
@@ -1418,6 +1480,20 @@ public sealed partial class MainPage : Page
         StatusLogText.Text = "Copied pairing URI to clipboard";
     }
 
+    private void OnSaveRelayUrl(object sender, RoutedEventArgs e)
+    {
+        string url = (RelayUrlBox.Text ?? string.Empty).Trim();
+        if (!_server.ConfigureRelay(url))
+        {
+            return;
+        }
+
+        RelayUrlBox.Text = _server.RelayUrl ?? string.Empty;
+        StatusLogText.Text = _server.RelayEnabled
+            ? "Relay saved — reconnect the phone on your LAN so it receives the relay slot"
+            : "Internet relay disabled";
+    }
+
     private void PopulateTrustedDevicesList()
     {
         if (TrustedDevicesPanel is null)
@@ -1561,9 +1637,66 @@ public sealed partial class MainPage : Page
         StatusLogText.Text = $"ADB pair: {output.Trim()}";
     }
 
-    private string BuildScrcpyArgs(string pkg)
+    private static string? ResolveAdbSerial(string? adbExe, string? peerIp)
+    {
+        if (adbExe is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo
+            {
+                FileName = adbExe,
+                Arguments = "devices",
+                RedirectStandardOutput = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            });
+            string output = p?.StandardOutput.ReadToEnd() ?? string.Empty;
+            p?.WaitForExit(2500);
+
+            var devices = new List<string>();
+            foreach (var line in output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!line.EndsWith("\tdevice", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+                devices.Add(line[..line.IndexOf('\t')]);
+            }
+
+            if (devices.Count == 0)
+            {
+                return null;
+            }
+
+            if (!string.IsNullOrEmpty(peerIp))
+            {
+                string tcpSerial = $"{peerIp}:5555";
+                if (devices.Contains(tcpSerial, StringComparer.OrdinalIgnoreCase))
+                {
+                    return tcpSerial;
+                }
+            }
+
+            string? usb = devices.FirstOrDefault(d => !d.Contains(':'));
+            return usb ?? devices[0];
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private string BuildScrcpyArgs(string pkg, string? serial)
     {
         var args = new List<string>();
+        if (!string.IsNullOrWhiteSpace(serial))
+        {
+            args.Add($"-s {serial}");
+        }
         string? disp = (ScrcpyDisplayCombo?.SelectedItem as ComboBoxItem)?.Tag as string;
         if (disp is not null && disp != "native")
         {

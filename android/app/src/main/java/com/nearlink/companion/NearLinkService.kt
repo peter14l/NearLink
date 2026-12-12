@@ -128,6 +128,8 @@ class NearLinkService : Service() {
         private const val KEY_AUTH_TOKEN = "auth_token"
         private const val KEY_CERT_FP = "server_cert_fp"
         private const val KEY_MUTED_APPS = "muted_apps"
+        private const val KEY_LAST_TRANSPORT = "last_transport"
+        private const val RELAY_HOST = "127.0.0.1"
         private const val CHUNK_SIZE = 512 * 1024
 
         private const val CHANNEL_ID = "nearlink_service"
@@ -313,8 +315,17 @@ class NearLinkService : Service() {
         registerCallStateListener()
         startClipboardWatcher()
         registerBatteryReceiver()
-        if (!savedHost.isNullOrBlank() && !savedToken.isNullOrBlank()) {
-            connectWithToken(savedHost, savedToken)
+        if (!savedToken.isNullOrBlank()) {
+            // Away-from-home restarts should jump straight back to the relay.
+            forceRelayNext = prefs.getString(KEY_LAST_TRANSPORT, null) == "relay"
+            val relay = RelayConfig.load(this)
+            if (forceRelayNext && relay != null) {
+                connectWithToken(savedHost ?: RELAY_HOST, savedToken, viaRelay = true)
+            } else if (!savedHost.isNullOrBlank()) {
+                connectWithToken(savedHost, savedToken)
+            } else if (relay != null) {
+                connectWithToken(RELAY_HOST, savedToken, viaRelay = true)
+            }
         }
     }
 
@@ -329,8 +340,12 @@ class NearLinkService : Service() {
                     val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                     val savedHost = host.ifEmpty { prefs.getString(KEY_PC_HOST, "").orEmpty() }
                     val savedToken = prefs.getString(KEY_AUTH_TOKEN, null)
-                    if (savedHost.isNotEmpty() && !savedToken.isNullOrBlank()) {
-                        connectWithToken(savedHost, savedToken)
+                    if (!savedToken.isNullOrBlank()) {
+                        if (savedHost.isNotEmpty()) {
+                            connectWithToken(savedHost, savedToken)
+                        } else if (RelayConfig.load(this) != null) {
+                            connectWithToken(RELAY_HOST, savedToken, viaRelay = true)
+                        }
                     }
                 }
             }
@@ -397,12 +412,20 @@ class NearLinkService : Service() {
                         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                         val savedHost = prefs.getString(KEY_PC_HOST, null)
                         val savedToken = prefs.getString(KEY_AUTH_TOKEN, null)
-                        if (!savedHost.isNullOrBlank() && !savedToken.isNullOrBlank()) {
-                            connectWithToken(savedHost, savedToken)
+                        if (!savedToken.isNullOrBlank()) {
+                            // Prefer the LAN; fall back to the relay once a LAN
+                            // attempt has failed or no LAN address is known.
+                            val relay = RelayConfig.load(this)
+                            val useRelay = (forceRelayNext || savedHost.isNullOrBlank()) && relay != null
+                            if (useRelay) {
+                                connectWithToken(RELAY_HOST, savedToken, viaRelay = true)
+                            } else if (!savedHost.isNullOrBlank()) {
+                                connectWithToken(savedHost, savedToken)
+                            }
                         }
                     } else if (isConnected && lastRxTimeMs > 0L && System.currentTimeMillis() - lastRxTimeMs > 12000L) {
                         // Probe half-open TCP socket when no heartbeat has arrived recently
-                        sendJson(JSONObject().put("type", "ping"))
+                        enqueueSend(JSONObject().put("type", "ping"))
                     }
                 } catch (_: InterruptedException) {
                     break
@@ -448,6 +471,14 @@ class NearLinkService : Service() {
                                         disconnectInternal()
                                         updateStatus("Reconnecting...", false)
                                         connectWithToken(pcIp, savedToken)
+                                    } else if (isConnected && forceRelayNext) {
+                                        // The paired PC is reachable directly again: prefer the
+                                        // LAN over cellular to save data and cut latency.
+                                        Log.i("NearLink", "PC reachable on LAN, switching off relay")
+                                        prefs.edit().putString(KEY_PC_HOST, pcIp).apply()
+                                        disconnectInternal()
+                                        updateStatus("Switching to LAN...", false)
+                                        connectWithToken(pcIp, savedToken)
                                     } else if (pcSessionId.isNotEmpty() && lastPcSessionId == null) {
                                         lastPcSessionId = pcSessionId
                                     }
@@ -464,11 +495,14 @@ class NearLinkService : Service() {
     }
 
     private fun connectWithPin(host: String, pin: String) = connectInternal(host, pin = pin, authToken = null)
-    private fun connectWithToken(host: String, authToken: String) = connectInternal(host, pin = null, authToken = authToken)
+    private fun connectWithToken(host: String, authToken: String, viaRelay: Boolean = false) =
+        connectInternal(host, pin = null, authToken = authToken, viaRelay = viaRelay)
 
     @Volatile private var isConnecting = false
     @Volatile private var lastRxTimeMs = 0L
     @Volatile private var lastPcSessionId: String? = null
+    @Volatile private var relayTunnel: RelayTunnel? = null
+    @Volatile private var forceRelayNext = false
 
     /** NearLink uses a self-signed certificate on the desktop side, pinned by SHA-256 fingerprint on pairing. */
     private fun createTlsSocket(allowNewCert: Boolean): SSLSocket {
@@ -504,16 +538,28 @@ class NearLinkService : Service() {
         disconnect()
     }
 
-    private fun connectInternal(host: String, pin: String?, authToken: String?) {
+    private fun connectInternal(host: String, pin: String?, authToken: String?, viaRelay: Boolean = false) {
         if (isConnecting && pin == null) return
         isConnecting = true
         ioExecutor.execute {
             disconnectInternal()
-            Log.i("NearLink", "Connecting to $host (pin=${pin != null}, token=${authToken != null})")
-            updateStatus("Connecting to $host...", false)
+            Log.i("NearLink", "Connecting to $host (pin=${pin != null}, token=${authToken != null}, relay=$viaRelay)")
+            updateStatus(if (viaRelay) "Connecting via internet relay..." else "Connecting to $host...", false)
+            var tunnel: RelayTunnel? = null
             try {
+                var targetHost = host
+                var targetPort = CONTROL_TCP_PORT
+                if (viaRelay) {
+                    val cfg = RelayConfig.load(this@NearLinkService)
+                        ?: throw IllegalStateException("Relay is not configured")
+                    tunnel = RelayTunnel(cfg) { msg -> Log.i("NearLink", "Relay: $msg") }
+                    relayTunnel = tunnel
+                    targetHost = RELAY_HOST
+                    targetPort = tunnel.localPort
+                }
+
                 val sock = createTlsSocket(allowNewCert = pin != null)
-                sock.connect(InetSocketAddress(host, CONTROL_TCP_PORT), 5000)
+                sock.connect(InetSocketAddress(targetHost, targetPort), 5000)
                 sock.tcpNoDelay = true
                 sock.soTimeout = 15000
                 sock.startHandshake()
@@ -548,12 +594,29 @@ class NearLinkService : Service() {
                 val pcId = resp.optString("deviceId", host)
                 val pcName = resp.optString("deviceName", host)
                 val newToken = resp.optString("authToken", "")
+                val relayUrl = resp.optString("relayUrl", "")
+                val relayRoom = resp.optString("relayRoom", "")
+                val relayToken = resp.optString("relayToken", "")
                 val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
                     .putString(KEY_PC_ID, pcId)
                     .putString(KEY_PC_NAME, pcName)
-                    .putString(KEY_PC_HOST, host)
+                    .putString(KEY_LAST_TRANSPORT, if (viaRelay) "relay" else "lan")
+                if (!viaRelay) {
+                    // Never store the loopback relay address as the LAN host.
+                    prefs.putString(KEY_PC_HOST, host)
+                }
                 if (newToken.isNotEmpty()) {
                     prefs.putString(KEY_AUTH_TOKEN, newToken)
+                }
+                if (relayUrl.isNotEmpty() && relayRoom.isNotEmpty() && relayToken.isNotEmpty()) {
+                    prefs.putString(RelayConfig.KEY_URL, relayUrl)
+                        .putString(RelayConfig.KEY_ROOM, relayRoom)
+                        .putString(RelayConfig.KEY_TOKEN, relayToken)
+                } else if (!viaRelay) {
+                    // The PC has no relay (or turned it off): stop trying one.
+                    prefs.remove(RelayConfig.KEY_URL)
+                        .remove(RelayConfig.KEY_ROOM)
+                        .remove(RelayConfig.KEY_TOKEN)
                 }
                 prefs.apply()
                 pairedPcName = pcName
@@ -563,8 +626,10 @@ class NearLinkService : Service() {
                 sock.soTimeout = 15000
                 lastRxTimeMs = System.currentTimeMillis()
                 isConnecting = false
-                Log.i("NearLink", "Connected to $pcName ($host)")
-                updateStatus("Connected to $pcName", true)
+                // Remember which transport worked so the next reconnect starts there.
+                forceRelayNext = viaRelay
+                Log.i("NearLink", "Connected to $pcName ($host, relay=$viaRelay)")
+                updateStatus(if (viaRelay) "Connected to $pcName (internet)" else "Connected to $pcName", true)
                 sendDeviceStatus()
                 sendWallpaper()
 
@@ -581,8 +646,14 @@ class NearLinkService : Service() {
             } catch (e: Exception) {
                 Log.e("NearLink", "Connection error: ${e.message}", e)
                 updateStatus("Disconnected: ${e.message}", false)
+                // A failed LAN attempt switches the next reconnect to the relay.
+                forceRelayNext = !viaRelay && RelayConfig.load(this@NearLinkService) != null
             } finally {
                 isConnecting = false
+                tunnel?.close()
+                if (relayTunnel === tunnel) {
+                    relayTunnel = null
+                }
                 disconnectInternal()
             }
         }
@@ -603,6 +674,12 @@ class NearLinkService : Service() {
         } catch (_: Exception) {
         }
         socket = null
+        val tunnel = relayTunnel
+        relayTunnel = null
+        try {
+            tunnel?.close()
+        } catch (_: Exception) {
+        }
     }
 
     private fun enqueueSend(json: JSONObject) {

@@ -555,6 +555,7 @@
                                             Grid.Column="0"
                                             CornerRadius="8"
                                             PlaceholderText="Send a quick reply..."
+                                            AcceptsReturn="True"
                                             KeyDown="OnReplyKeyDown" />
                                         <Button
                                             Grid.Column="1"
@@ -1172,6 +1173,25 @@
                                     <Button Click="OnCopyPairingUri" Content="Copy Pairing URI" CornerRadius="8" />
                                 </StackPanel>
                                 <StackPanel x:Name="TrustedDevicesPanel" Spacing="6" />
+                            </StackPanel>
+                        </Border>
+                        <Border Padding="16" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="12">
+                            <StackPanel Spacing="10">
+                                <TextBlock FontWeight="SemiBold" Text="Internet relay" />
+                                <TextBlock
+                                    FontSize="12"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    TextWrapping="Wrap"
+                                    Text="Use NearLink on mobile data or any Wi-Fi, not just your home network. Deploy the free relay in relay/ (Cloudflare Workers, no credit card), paste its URL here, then reconnect the phone on your LAN (or re-pair) so it receives the relay slot." />
+                                <TextBox x:Name="RelayUrlBox" PlaceholderText="https://nearlink-relay.&lt;you&gt;.workers.dev" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Click="OnSaveRelayUrl" Content="Save relay URL" CornerRadius="8" />
+                                    <TextBlock
+                                        x:Name="RelayStatusText"
+                                        VerticalAlignment="Center"
+                                        FontSize="12"
+                                        Text="Relay off — LAN only" />
+                                </StackPanel>
                             </StackPanel>
                         </Border>
                         <Border Padding="16" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="12">

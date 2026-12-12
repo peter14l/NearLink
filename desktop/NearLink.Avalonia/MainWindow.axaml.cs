@@ -182,7 +182,11 @@ public partial class MainWindow : Window
         var existing = _allNotifications.FirstOrDefault(n => n.Id == item.Id);
         bool isDuplicateContent = existing is not null && existing.Title == item.Title && existing.Text == item.Text;
 
-        _allNotifications.RemoveAll(n => n.Id == item.Id);
+        if (isDuplicateContent)
+        {
+            return;
+        }
+
         _allNotifications.Insert(0, item);
         if (_allNotifications.Count > 100)
         {

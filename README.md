@@ -42,6 +42,56 @@ So I built **NearLink** from scratch to replace Phone Link with **minimal SSD wr
   - **Pair once** with a 6-digit PIN; persistent token auth + 3-second auto-reconnect handles restarts and DHCP IP changes automatically.
   - Windows **System Tray** icon + **Run at Windows Startup** (`--minimized`).
   - Android **BootReceiver** + **Unrestricted Background** battery exemption prompt.
+- **Works Anywhere (Optional Relay)**:
+  - Deploy the free Cloudflare relay once and NearLink keeps working on mobile data or any other Wi-Fi — screen streaming included.
+  - Pair only on your home LAN; after that the phone roams over the internet with no accounts and no login.
+
+---
+
+## Use NearLink Anywhere (Optional, Free Relay)
+
+By default NearLink talks directly over your LAN. To also use it on mobile data or
+a different Wi-Fi (the same way Phone Link works), route the existing encrypted
+session through a tiny relay you deploy yourself on Cloudflare's free plan — no
+credit card, no account for NearLink users, and no traffic that the relay can read.
+
+The relay is a **dumb byte pipe**: NearLink's TLS session (with certificate
+pinning) runs end-to-end *inside* it, so Cloudflare only ever forwards ciphertext.
+Both devices connect **outbound** WebSockets, so NAT, CGNAT and carrier networks
+work without port forwarding.
+
+### 1. Deploy the relay (one time, ~1 minute)
+
+```powershell
+cd relay
+npx wrangler deploy
+```
+
+Wrangler prints a URL like `https://nearlink-relay.<you>.workers.dev`. See
+[`relay/README.md`](relay/README.md) for free-tier limits and details.
+
+### 2. Point the PC at it
+
+1. Open NearLink on Windows → **Settings**.
+2. Paste the worker URL into **Internet relay** and click **Save relay URL**.
+3. The status line turns to **Relay tunnel up**.
+
+### 3. Hand the relay slot to the phone (on your LAN)
+
+The relay slot (a random room id + capability token) is handed to the phone
+during normal pairing, so **pairing still happens only over your home Wi-Fi** —
+the 6-digit PIN never travels over the internet. If you were already paired,
+just connect the phone once while both devices are on the same network (or pair
+again) to pick up the relay slot.
+
+### 4. Leave the house
+
+The phone now connects directly when it can see the PC on the LAN and falls back
+to the relay otherwise. Screen streaming, files, notifications and clipboard work
+the same way; the status line reads **(internet)** when the relay is in use.
+
+> The relay is intentionally untrusted. It keeps only the room's capability
+> token and can never decrypt or forge a NearLink session.
 
 ---
 
