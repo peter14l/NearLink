@@ -20,6 +20,12 @@ public sealed class NearLinkServer : IDisposable
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "NearLink",
         "trusted_devices.json");
+    private readonly string _relayFile = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        "NearLink",
+        "relay.json");
+    private RelayConfig _relayConfig = new();
+    private RelayTunnel? _relayTunnel;
     private Dictionary<string, string> _trustedTokens = new(StringComparer.Ordinal);
     private TcpListener? _tcpListener;
     private TcpClient? _activeClient;
@@ -33,6 +39,9 @@ public sealed class NearLinkServer : IDisposable
     public string DeviceName { get; } = Environment.MachineName;
     public string PairingPin { get; private set; } = GeneratePin();
     public string? PeerIpAddress { get; private set; }
+    public bool RelayEnabled => !string.IsNullOrWhiteSpace(_relayConfig.Url);
+    public string? RelayUrl => RelayEnabled ? _relayConfig.Url : null;
+    public string RelayRoom => _relayConfig.Room;
 
     public string DownloadsFolder { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
@@ -57,16 +66,19 @@ public sealed class NearLinkServer : IDisposable
     public event Action<string>? ScreenFrameReceived;
     public event Action<string, string, int>? TransferProgress;
     public event Action<string>? LogMessage;
+    public event Action<string>? RelayStatusChanged;
 
     public void Start()
     {
         LoadTrustedDevices();
+        LoadRelayConfig();
         _serverCertificate = CreateServerCertificate();
         _tcpListener = new TcpListener(IPAddress.Any, NearLinkPorts.ControlTcpPort);
         _tcpListener.Start();
 
         _ = Task.Run(() => RunDiscoveryLoopAsync(_cts.Token));
         _ = Task.Run(() => RunAcceptLoopAsync(_cts.Token));
+        RestartRelayTunnel();
 
         if (_trustedTokens.Count > 0)
         {
@@ -353,9 +365,23 @@ public sealed class NearLinkServer : IDisposable
 
             string peerName = first.DeviceName ?? "Android Phone";
             string peerId = first.DeviceId ?? peerName;
+            bool viaRelay = client.Client.RemoteEndPoint is IPEndPoint remote && IPAddress.IsLoopback(remote.Address);
 
             if (first.Type == "pair_request")
             {
+                if (viaRelay)
+                {
+                    await WireFraming.WriteMessageAsync(stream, new WireMessage
+                    {
+                        Type = "pair_response",
+                        Accepted = false,
+                        DeviceId = DeviceId,
+                        DeviceName = DeviceName,
+                    }, ct);
+                    LogMessage?.Invoke($"Rejected pairing from {peerName} over internet relay (pair on LAN first)");
+                    return;
+                }
+
                 bool ok = string.Equals(first.Pin?.Trim(), PairingPin, StringComparison.Ordinal);
                 string? token = ok ? Convert.ToHexString(RandomNumberGenerator.GetBytes(24)) : null;
                 if (ok && token is not null)
@@ -369,6 +395,9 @@ public sealed class NearLinkServer : IDisposable
                     DeviceId = DeviceId,
                     DeviceName = DeviceName,
                     AuthToken = token,
+                    RelayUrl = ok ? RelayUrl : null,
+                    RelayRoom = ok && RelayEnabled ? _relayConfig.Room : null,
+                    RelayToken = ok && RelayEnabled ? _relayConfig.Token : null,
                 }, ct);
 
                 if (!ok)
@@ -390,6 +419,9 @@ public sealed class NearLinkServer : IDisposable
                     Accepted = trusted,
                     DeviceId = DeviceId,
                     DeviceName = DeviceName,
+                    RelayUrl = trusted ? RelayUrl : null,
+                    RelayRoom = trusted && RelayEnabled ? _relayConfig.Room : null,
+                    RelayToken = trusted && RelayEnabled ? _relayConfig.Token : null,
                 }, ct);
                 if (!trusted)
                 {
@@ -405,12 +437,19 @@ public sealed class NearLinkServer : IDisposable
             _activeClient?.Dispose();
             _activeClient = client;
             _activeStream = stream;
-            PeerIpAddress = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString();
+            if (!viaRelay)
+            {
+                PeerIpAddress = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString();
+            }
+            else
+            {
+                RelayStatusChanged?.Invoke("Phone connected over internet");
+            }
 
-            LogMessage?.Invoke($"Connected to {peerName}");
+            LogMessage?.Invoke(viaRelay ? $"Connected to {peerName} (internet)" : $"Connected to {peerName}");
             StatusChanged?.Invoke(new DeviceStatusModel
             {
-                DeviceName = peerName,
+                DeviceName = viaRelay ? $"{peerName} (internet)" : peerName,
                 IsConnected = true,
             });
 
@@ -451,6 +490,12 @@ public sealed class NearLinkServer : IDisposable
                 {
                     _activeStream = null;
                     _activeClient = null;
+                    if (viaRelay)
+                    {
+                        RelayStatusChanged?.Invoke(_relayTunnel?.IsConnected == true
+                            ? "Relay tunnel up — waiting for phone"
+                            : "Relay reconnecting...");
+                    }
                     StatusChanged?.Invoke(new DeviceStatusModel
                     {
                         DeviceName = "Waiting for phone...",
@@ -775,12 +820,156 @@ public sealed class NearLinkServer : IDisposable
         }
     }
 
+    private static string RandomToken(int bytes) =>
+        Convert.ToHexString(RandomNumberGenerator.GetBytes(bytes)).ToLowerInvariant();
+
+    private void LoadRelayConfig()
+    {
+        try
+        {
+            if (File.Exists(_relayFile))
+            {
+                var loaded = JsonSerializer.Deserialize<RelayConfig>(File.ReadAllText(_relayFile));
+                if (loaded is not null)
+                {
+                    _relayConfig = new RelayConfig
+                    {
+                        Url = loaded.Url ?? string.Empty,
+                        Room = loaded.Room ?? string.Empty,
+                        Token = loaded.Token ?? string.Empty,
+                    };
+                }
+            }
+        }
+        catch
+        {
+            _relayConfig = new RelayConfig();
+        }
+
+        bool dirty = false;
+        if (_relayConfig.Room.Length < 16)
+        {
+            _relayConfig.Room = RandomToken(16);
+            dirty = true;
+        }
+        if (_relayConfig.Token.Length < 16)
+        {
+            _relayConfig.Token = RandomToken(32);
+            dirty = true;
+        }
+        if (dirty)
+        {
+            SaveRelayConfig();
+        }
+    }
+
+    private void SaveRelayConfig()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_relayFile)!);
+            File.WriteAllText(_relayFile, JsonSerializer.Serialize(_relayConfig));
+        }
+        catch
+        {
+        }
+    }
+
+    public bool ConfigureRelay(string? url)
+    {
+        string trimmed = (url ?? string.Empty).Trim();
+        if (trimmed.Length == 0)
+        {
+            _relayConfig.Url = string.Empty;
+            SaveRelayConfig();
+            RestartRelayTunnel();
+            return true;
+        }
+
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var parsed) ||
+            (parsed.Scheme != "https" && parsed.Scheme != "http" &&
+             parsed.Scheme != "wss" && parsed.Scheme != "ws"))
+        {
+            RelayStatusChanged?.Invoke("Relay URL must start with https:// (or wss://)");
+            return false;
+        }
+
+        _relayConfig.Url = trimmed.TrimEnd('/');
+        if (_relayConfig.Room.Length < 16)
+        {
+            _relayConfig.Room = RandomToken(16);
+        }
+        if (_relayConfig.Token.Length < 16)
+        {
+            _relayConfig.Token = RandomToken(32);
+        }
+        SaveRelayConfig();
+        RestartRelayTunnel();
+        return true;
+    }
+
+    private void RestartRelayTunnel()
+    {
+        StopRelayTunnel();
+
+        if (!RelayEnabled)
+        {
+            RelayStatusChanged?.Invoke("Relay off — LAN only");
+            return;
+        }
+
+        Uri endpoint;
+        try
+        {
+            var builder = new UriBuilder(_relayConfig.Url!);
+            if (builder.Scheme == "https")
+            {
+                builder.Scheme = "wss";
+            }
+            else if (builder.Scheme == "http")
+            {
+                builder.Scheme = "ws";
+            }
+            string path = builder.Path.TrimEnd('/');
+            builder.Path = $"{path}/v1/ws/{_relayConfig.Room}";
+            builder.Query = $"role=pc&token={Uri.EscapeDataString(_relayConfig.Token)}";
+            endpoint = builder.Uri;
+        }
+        catch
+        {
+            RelayStatusChanged?.Invoke("Relay URL is invalid");
+            return;
+        }
+
+        var tunnel = new RelayTunnel(endpoint, NearLinkPorts.ControlTcpPort, msg => LogMessage?.Invoke(msg));
+        tunnel.ConnectionChanged += connected =>
+            RelayStatusChanged?.Invoke(connected ? "Relay tunnel up" : "Relay reconnecting...");
+        _relayTunnel = tunnel;
+        tunnel.Start();
+        RelayStatusChanged?.Invoke("Connecting to relay...");
+    }
+
+    private void StopRelayTunnel()
+    {
+        var t = _relayTunnel;
+        _relayTunnel = null;
+        t?.Dispose();
+    }
+
+    private sealed class RelayConfig
+    {
+        public string Url { get; set; } = string.Empty;
+        public string Room { get; set; } = string.Empty;
+        public string Token { get; set; } = string.Empty;
+    }
+
     private static string GeneratePin() =>
         RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
 
     public void Dispose()
     {
         _cts.Cancel();
+        StopRelayTunnel();
         _tcpListener?.Stop();
         _activeClient?.Dispose();
         foreach (var fs in _inboundChunks.Values)

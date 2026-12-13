@@ -198,7 +198,13 @@ public sealed class AndroidAppItem
     [JsonIgnore]
     public bool HasNoIcon => IconBitmap is null;
 
-    public string Initial => string.IsNullOrWhiteSpace(Label) ? "?" : Label.Trim()[..1].ToUpperInvariant();
+    [JsonIgnore]
+    public string DisplayLabel =>
+        !string.IsNullOrWhiteSpace(Label) ? Label :
+        !string.IsNullOrWhiteSpace(PackageName) ? PackageName : "Unknown App";
+
+    public string Initial =>
+        string.IsNullOrWhiteSpace(DisplayLabel) ? "?" : DisplayLabel.Trim()[..1].ToUpperInvariant();
 }
 
 public sealed class WireMessage
@@ -370,6 +376,15 @@ public sealed class WireMessage
 
     [JsonPropertyName("durationMs")]
     public long? DurationMs { get; set; }
+
+    [JsonPropertyName("relayUrl")]
+    public string? RelayUrl { get; set; }
+
+    [JsonPropertyName("relayRoom")]
+    public string? RelayRoom { get; set; }
+
+    [JsonPropertyName("relayToken")]
+    public string? RelayToken { get; set; }
 }
 
 public static class WireFraming

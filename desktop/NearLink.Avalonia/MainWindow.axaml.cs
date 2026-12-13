@@ -43,6 +43,12 @@ public partial class MainWindow : Window
     private bool _clipboardWatchEnabled = true;
     private string _lastClipboardText = string.Empty;
     private DispatcherTimer? _clipboardTimer;
+    private readonly AppSettings _settings = AppSettings.Load();
+    private bool _suppressSettingsEvents;
+    private bool _allowClose;
+    private string? _previewPhotoId;
+
+    public void AllowClose() => _allowClose = true;
 
     public MainWindow()
     {
@@ -58,11 +64,83 @@ public partial class MainWindow : Window
         ContactsList.ItemsSource = _visibleContacts;
         ClipboardHistoryList.ItemsSource = _clipboardHistory;
 
+        ApplyLoadedSettings();
+
         AddHandler(DragDrop.DragOverEvent, OnWindowDragOver);
         AddHandler(DragDrop.DropEvent, OnWindowDrop);
 
         Opened += OnOpened;
+        Closing += OnClosing;
         Closed += OnClosed;
+    }
+
+    private void ApplyLoadedSettings()
+    {
+        _suppressSettingsEvents = true;
+        try
+        {
+            ApplyTheme(_settings.Theme);
+            if (ThemeCombo is not null)
+            {
+                ThemeCombo.SelectedIndex = _settings.Theme switch
+                {
+                    "dark" => 1,
+                    "light" => 2,
+                    _ => 0,
+                };
+            }
+            if (MinimizeToTrayToggle is not null) MinimizeToTrayToggle.IsChecked = _settings.MinimizeToTrayOnClose;
+            if (NativeNotificationsToggle is not null) NativeNotificationsToggle.IsChecked = _settings.UseNativeNotifications;
+            if (PhotoSizeCombo is not null) PhotoSizeCombo.SelectedIndex = Math.Clamp(_settings.PhotoSizeIndex, 0, 2);
+            if (PhotoLimitCombo is not null) PhotoLimitCombo.SelectedIndex = Math.Clamp(_settings.PhotoLimitIndex, 0, 2);
+            if (ScrcpyCurtainToggle is not null) ScrcpyCurtainToggle.IsChecked = _settings.ScrcpyCurtain;
+            if (ScrcpyAudioCombo is not null) ScrcpyAudioCombo.SelectedIndex = Math.Clamp(_settings.ScrcpyAudioIndex, 0, 3);
+            if (ScrcpyBitrateCombo is not null) ScrcpyBitrateCombo.SelectedIndex = Math.Clamp(_settings.ScrcpyBitrateIndex, 0, 3);
+            if (ScrcpyFpsCombo is not null) ScrcpyFpsCombo.SelectedIndex = Math.Clamp(_settings.ScrcpyFpsIndex, 0, 2);
+            if (ScrcpyDisplayCombo is not null) ScrcpyDisplayCombo.SelectedIndex = Math.Clamp(_settings.ScrcpyDisplayIndex, 0, 2);
+            _clipboardWatchEnabled = _settings.ClipboardWatchEnabled;
+            if (ClipboardWatchToggle is not null) ClipboardWatchToggle.IsChecked = _clipboardWatchEnabled;
+            if (RelayUrlBox is not null) RelayUrlBox.Text = _settings.RelayUrl;
+            _mutedApps.Clear();
+            foreach (var pkg in _settings.MutedApps) _mutedApps.Add(pkg);
+
+            if (PhotoSizeCombo?.SelectedItem is ComboBoxItem sizeItem && sizeItem.Tag is string dims)
+            {
+                var parts = dims.Split(',');
+                if (parts.Length == 2 && double.TryParse(parts[0], out var w) && double.TryParse(parts[1], out var h))
+                {
+                    _photoTileWidth = w;
+                    _photoThumbHeight = h;
+                }
+            }
+            if (PhotoLimitCombo?.SelectedItem is ComboBoxItem limItem && limItem.Tag is string lim && int.TryParse(lim, out int val))
+            {
+                _photoLimit = val;
+            }
+        }
+        finally
+        {
+            _suppressSettingsEvents = false;
+        }
+    }
+
+    private void ApplyTheme(string theme)
+    {
+        RequestedThemeVariant = theme switch
+        {
+            "dark" => ThemeVariant.Dark,
+            "light" => ThemeVariant.Light,
+            _ => ThemeVariant.Default,
+        };
+    }
+
+    private void OnClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (!_allowClose && _settings.MinimizeToTrayOnClose)
+        {
+            e.Cancel = true;
+            Hide();
+        }
     }
 
     private void OnOpened(object? sender, EventArgs e)
@@ -75,11 +153,15 @@ public partial class MainWindow : Window
         _server.NotificationPosted += item => Dispatcher.UIThread.Post(() => AddOrUpdateNotification(item));
         _server.NotificationRemoved += id => Dispatcher.UIThread.Post(() => RemoveNotification(id));
         _server.ClipboardReceived += text => Dispatcher.UIThread.Post(() => SetDesktopClipboardAsync(text));
-        _server.FileReceived += item => Dispatcher.UIThread.Post(() => _files.Insert(0, item));
+        _server.FileReceived += item => Dispatcher.UIThread.Post(() => { _files.Insert(0, item); UpdateEmptyStates(); });
         _server.PhotosReceived += items => Dispatcher.UIThread.Post(() => LoadPhotos(items));
         _server.PhotoSaved += (name, path) => Dispatcher.UIThread.Post(() => StatusLogText.Text = $"Saved photo {name} -> {path}");
         _server.SmsThreadsReceived += items => Dispatcher.UIThread.Post(() => LoadSms(items));
         _server.CallLogReceived += calls => Dispatcher.UIThread.Post(() => LoadCallLog(calls));
+        _server.RelayStatusChanged += text => Dispatcher.UIThread.Post(() =>
+        {
+            if (RelayStatusText is not null) RelayStatusText.Text = text;
+        });
         _server.CallEventReceived += ev => Dispatcher.UIThread.Post(() => HandleCallEvent(ev));
         _server.AppsReceived += apps => Dispatcher.UIThread.Post(() => LoadApps(apps));
         _server.ContactsReceived += contacts => Dispatcher.UIThread.Post(() => LoadContacts(contacts));
@@ -117,9 +199,12 @@ public partial class MainWindow : Window
         if (!status.IsConnected)
         {
             BatteryText.Text = "--";
+            StatusLogText.Text = "Disconnected — waiting for phone to reconnect...";
+            UpdateAdbIpHint();
             return;
         }
 
+        UpdateAdbIpHint();
         string charge = status.IsCharging ? "+" : string.Empty;
         BatteryText.Text = $"{status.BatteryPercent}%{charge}";
         _currentRingerMode = status.RingerMode;
@@ -198,6 +283,10 @@ public partial class MainWindow : Window
 
         if (!isDuplicateContent && !IsActive)
         {
+            if (_settings.UseNativeNotifications && NativeNotifier.TryNotify(item.AppName, item.Title, item.Text))
+            {
+                return;
+            }
             var popup = new NotificationPopupWindow(
                 item,
                 _server.SendNotificationReplyAsync,
@@ -257,9 +346,60 @@ public partial class MainWindow : Window
         }
 
         NotifCountText.Text = _allNotifications.Count.ToString();
+        if (NotifNavBadge is not null && NotifNavCountText is not null)
+        {
+            NotifNavCountText.Text = _allNotifications.Count > 99 ? "99+" : _allNotifications.Count.ToString();
+            NotifNavBadge.IsVisible = _allNotifications.Count > 0;
+        }
         bool hasItems = _visibleNotifications.Count > 0;
         NotificationsList.IsVisible = hasItems;
         EmptyStatePanel.IsVisible = !hasItems;
+    }
+
+    private void UpdateEmptyStates()
+    {
+        if (SmsList is not null && SmsEmptyState is not null)
+        {
+            bool has = _smsMessages.Count > 0;
+            SmsList.IsVisible = has;
+            SmsEmptyState.IsVisible = !has;
+        }
+        if (CallHistoryList is not null && CallsEmptyState is not null)
+        {
+            bool has = _callHistory.Count > 0;
+            CallHistoryList.IsVisible = has;
+            CallsEmptyState.IsVisible = !has;
+        }
+        if (ContactsList is not null && ContactsEmptyState is not null)
+        {
+            bool has = _visibleContacts.Count > 0;
+            ContactsList.IsVisible = has;
+            ContactsEmptyState.IsVisible = !has;
+        }
+        if (PhotosScrollViewer is not null && PhotosEmptyState is not null)
+        {
+            bool has = _photos.Count > 0;
+            PhotosScrollViewer.IsVisible = has;
+            PhotosEmptyState.IsVisible = !has;
+        }
+        if (FilesList is not null && FilesEmptyState is not null)
+        {
+            bool has = _files.Count > 0;
+            FilesList.IsVisible = has;
+            FilesEmptyState.IsVisible = !has;
+        }
+        if (AppsScrollViewer is not null && AppsEmptyState is not null)
+        {
+            bool has = _visibleApps.Count > 0;
+            AppsScrollViewer.IsVisible = has;
+            AppsEmptyState.IsVisible = !has;
+        }
+        if (ClipboardHistoryList is not null && ClipboardEmptyState is not null)
+        {
+            bool has = _clipboardHistory.Count > 0;
+            ClipboardHistoryList.IsVisible = has;
+            ClipboardEmptyState.IsVisible = !has;
+        }
     }
 
     private void OnSearchChanged(object? sender, TextChangedEventArgs e) => RefreshNotificationFilter();
@@ -267,7 +407,8 @@ public partial class MainWindow : Window
     private async void OnNavSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (NotificationsView is null || MessagesView is null || CallsView is null ||
-            PhotosView is null || FilesView is null || AppsView is null || ClipboardView is null)
+            PhotosView is null || FilesView is null || AppsView is null || ClipboardView is null ||
+            SettingsView is null)
         {
             return;
         }
@@ -283,6 +424,7 @@ public partial class MainWindow : Window
         FilesView.IsVisible = tag == "files";
         AppsView.IsVisible = tag == "apps";
         ClipboardView.IsVisible = tag == "clipboard";
+        SettingsView.IsVisible = tag == "settings";
 
         if (tag == "messages" && _smsMessages.Count == 0)
         {
@@ -303,9 +445,18 @@ public partial class MainWindow : Window
         {
             await _server.RequestPhotosAsync(_photoLimit);
         }
-        else if (tag == "apps" && _allApps.Count == 0)
+        else if (tag == "apps")
         {
-            await _server.RequestAppsAsync();
+            _ = RefreshAdbStatusAsync();
+            if (_allApps.Count == 0)
+            {
+                await _server.RequestAppsAsync();
+            }
+        }
+        else if (tag == "settings")
+        {
+            UpdateAdbIpHint();
+            _ = RefreshAdbStatusAsync();
         }
     }
 
@@ -422,13 +573,59 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnThemeComboChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressSettingsEvents) return;
+        string theme = (ThemeCombo?.SelectedItem as ComboBoxItem)?.Tag as string ?? "system";
+        _settings.Theme = theme;
+        _settings.Save();
+        ApplyTheme(theme);
+    }
+
+    private void OnTraySettingChanged(object? sender, RoutedEventArgs e)
+    {
+        if (_suppressSettingsEvents || MinimizeToTrayToggle is null) return;
+        _settings.MinimizeToTrayOnClose = MinimizeToTrayToggle.IsChecked == true;
+        _settings.Save();
+    }
+
+    private void OnNotificationModeChanged(object? sender, RoutedEventArgs e)
+    {
+        if (_suppressSettingsEvents || NativeNotificationsToggle is null) return;
+        _settings.UseNativeNotifications = NativeNotificationsToggle.IsChecked == true;
+        _settings.Save();
+        StatusLogText.Text = _settings.UseNativeNotifications
+            ? "Notifications: native desktop (notify-send)"
+            : "Notifications: in-app floating popup";
+    }
+
+    private void OnScrcpyPresetChanged(object? sender, EventArgs e)
+    {
+        if (_suppressSettingsEvents) return;
+        if (ScrcpyCurtainToggle is not null) _settings.ScrcpyCurtain = ScrcpyCurtainToggle.IsChecked == true;
+        if (ScrcpyAudioCombo is not null) _settings.ScrcpyAudioIndex = ScrcpyAudioCombo.SelectedIndex;
+        if (ScrcpyBitrateCombo is not null) _settings.ScrcpyBitrateIndex = ScrcpyBitrateCombo.SelectedIndex;
+        if (ScrcpyFpsCombo is not null) _settings.ScrcpyFpsIndex = ScrcpyFpsCombo.SelectedIndex;
+        if (ScrcpyDisplayCombo is not null) _settings.ScrcpyDisplayIndex = ScrcpyDisplayCombo.SelectedIndex;
+        _settings.Save();
+    }
+
+    private void OnSaveRelayUrl(object? sender, RoutedEventArgs e)
+    {
+        string url = RelayUrlBox?.Text?.Trim() ?? string.Empty;
+        if (_server.ConfigureRelay(url))
+        {
+            _settings.RelayUrl = url;
+            _settings.Save();
+        }
+    }
+
     private void OnToggleTheme(object? sender, RoutedEventArgs e)
     {
-        RequestedThemeVariant = RequestedThemeVariant == ThemeVariant.Dark ? ThemeVariant.Light : ThemeVariant.Dark;
-        if (ThemeButton is not null)
-        {
-            ThemeButton.Content = $"Theme: {RequestedThemeVariant}";
-        }
+        string next = RequestedThemeVariant == ThemeVariant.Dark ? "light" : "dark";
+        _settings.Theme = next;
+        _settings.Save();
+        ApplyTheme(next);
     }
 
     private async void OnDismissNotification(object? sender, RoutedEventArgs e)
@@ -468,6 +665,7 @@ public partial class MainWindow : Window
             SizeLabel = NearLinkServer.FormatSize(info.Length),
             SavedPath = localPath,
         });
+        UpdateEmptyStates();
         StatusLogText.Text = $"Sent {info.Name} to phone";
     }
 
@@ -511,6 +709,11 @@ public partial class MainWindow : Window
                     p.ThumbHeight = h;
                 }
             }
+            if (!_suppressSettingsEvents)
+            {
+                _settings.PhotoSizeIndex = PhotoSizeCombo.SelectedIndex;
+                _settings.Save();
+            }
         }
     }
 
@@ -519,6 +722,11 @@ public partial class MainWindow : Window
         if (PhotoLimitCombo?.SelectedItem is ComboBoxItem item && item.Tag is string lim && int.TryParse(lim, out int val))
         {
             _photoLimit = val;
+            if (!_suppressSettingsEvents)
+            {
+                _settings.PhotoLimitIndex = PhotoLimitCombo.SelectedIndex;
+                _settings.Save();
+            }
             if (PhotosView?.IsVisible == true)
             {
                 await _server.RequestPhotosAsync(_photoLimit);
@@ -539,7 +747,36 @@ public partial class MainWindow : Window
             }
             _photos.Add(item);
         }
+        UpdateEmptyStates();
         StatusLogText.Text = $"Loaded {_photos.Count} recent photos";
+    }
+
+    private void OnPreviewPhoto(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string id) return;
+        var photo = _photos.FirstOrDefault(p => p.Id == id);
+        if (photo is null || PhotoPreviewOverlay is null || PhotoPreviewImage is null || PhotoPreviewTitle is null) return;
+        _previewPhotoId = photo.Id;
+        PhotoPreviewTitle.Text = photo.Name;
+        PhotoPreviewImage.Source = photo.ThumbnailBitmap;
+        PhotoPreviewOverlay.IsVisible = true;
+    }
+
+    private void OnClosePhotoPreview(object? sender, RoutedEventArgs e)
+    {
+        if (PhotoPreviewOverlay is not null)
+        {
+            PhotoPreviewOverlay.IsVisible = false;
+        }
+        _previewPhotoId = null;
+    }
+
+    private async void OnSavePreviewedPhoto(object? sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrEmpty(_previewPhotoId))
+        {
+            await _server.RequestFullPhotoAsync(_previewPhotoId);
+        }
     }
 
     private async void OnSavePhoto(object? sender, RoutedEventArgs e)
@@ -564,6 +801,7 @@ public partial class MainWindow : Window
     {
         _smsMessages.Clear();
         foreach (var msg in items) _smsMessages.Add(msg);
+        UpdateEmptyStates();
         StatusLogText.Text = $"Loaded {_smsMessages.Count} SMS messages";
     }
 
@@ -590,6 +828,7 @@ public partial class MainWindow : Window
     {
         _callHistory.Clear();
         foreach (var c in calls) _callHistory.Add(c);
+        UpdateEmptyStates();
         StatusLogText.Text = $"Loaded {_callHistory.Count} recent calls";
     }
 
@@ -666,7 +905,7 @@ public partial class MainWindow : Window
                 }
             }
         }
-        _allApps.AddRange(apps.OrderBy(a => a.Label, StringComparer.OrdinalIgnoreCase));
+        _allApps.AddRange(apps.OrderBy(a => a.DisplayLabel, StringComparer.OrdinalIgnoreCase));
         RefreshAppFilter();
         PopulateMuteAppsList();
         StatusLogText.Text = $"Loaded {_allApps.Count} Android apps";
@@ -681,12 +920,69 @@ public partial class MainWindow : Window
         foreach (var app in _allApps)
         {
             if (string.IsNullOrEmpty(q) ||
-                app.Label.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                app.DisplayLabel.Contains(q, StringComparison.OrdinalIgnoreCase) ||
                 app.PackageName.Contains(q, StringComparison.OrdinalIgnoreCase))
             {
                 _visibleApps.Add(app);
             }
         }
+        UpdateEmptyStates();
+    }
+
+    private void UpdateAdbIpHint()
+    {
+        if (AdbPairingIpText is null) return;
+        AdbPairingIpText.Text = string.IsNullOrEmpty(_server.PeerIpAddress)
+            ? "Phone IP: connect phone first (or enable USB debugging and run adb tcpip 5555)"
+            : $"Phone IP: {_server.PeerIpAddress} — enter pairing port & 6-digit code from Developer options → Wireless debugging";
+    }
+
+    private async void OnCheckAdbStatus(object? sender, RoutedEventArgs e)
+    {
+        await RefreshAdbStatusAsync();
+    }
+
+    private async Task<bool> RefreshAdbStatusAsync()
+    {
+        var (ok, summary) = await Task.Run(() =>
+        {
+            try
+            {
+                using var p = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "adb",
+                    Arguments = "devices",
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                });
+                if (p is null) return (false, "ADB unavailable");
+                string stdout = p.StandardOutput.ReadToEnd();
+                p.WaitForExit(3000);
+                var lines = stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Where(l => !l.StartsWith("List of devices", StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                var ready = lines.FirstOrDefault(l => l.EndsWith("\tdevice", StringComparison.Ordinal));
+                if (ready is not null)
+                {
+                    string id = ready.Split('\t')[0];
+                    return (true, $"ADB: Connected ({id})");
+                }
+                if (lines.Count > 0)
+                {
+                    return (false, $"ADB: {lines[0]}");
+                }
+                return (false, "ADB: Not connected");
+            }
+            catch (Exception ex)
+            {
+                return (false, $"ADB error: {ex.Message}");
+            }
+        });
+        if (AdbStatusText is not null) AdbStatusText.Text = summary;
+        if (AdbSettingsStatusText is not null) AdbSettingsStatusText.Text = summary;
+        return ok;
     }
 
     private async void OnEnableWirelessAdb(object? sender, RoutedEventArgs e)
@@ -719,6 +1015,7 @@ public partial class MainWindow : Window
             {
             }
         });
+        await RefreshAdbStatusAsync();
         StatusLogText.Text = string.IsNullOrEmpty(_server.PeerIpAddress)
             ? "Enabled ADB TCP/IP (5555)"
             : $"Wireless ADB ready ({_server.PeerIpAddress}:5555)";
@@ -727,9 +1024,10 @@ public partial class MainWindow : Window
     private async void OnLaunchAndroidApp(object? sender, RoutedEventArgs e)
     {
         if (sender is not Button btn || btn.Tag is not string pkg) return;
+        string adbConnectMsg = string.Empty;
         if (!string.IsNullOrEmpty(_server.PeerIpAddress))
         {
-            await Task.Run(() =>
+            adbConnectMsg = await Task.Run(() =>
             {
                 try
                 {
@@ -737,27 +1035,65 @@ public partial class MainWindow : Window
                     {
                         FileName = "adb",
                         Arguments = $"connect {_server.PeerIpAddress}:5555",
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
                         UseShellExecute = false,
                         CreateNoWindow = true,
                     });
-                    conn?.WaitForExit(2500);
+                    if (conn is null) return string.Empty;
+                    string outText = conn.StandardOutput.ReadToEnd();
+                    string errText = conn.StandardError.ReadToEnd();
+                    conn.WaitForExit(3000);
+                    return string.IsNullOrWhiteSpace(errText) ? outText.Trim() : errText.Trim();
                 }
-                catch
+                catch (Exception ex)
                 {
+                    return ex.Message;
                 }
             });
         }
         try
         {
             string scrcpyArgs = BuildScrcpyArgs(pkg);
-            Process.Start(new ProcessStartInfo
+            var proc = Process.Start(new ProcessStartInfo
             {
                 FileName = "scrcpy",
                 Arguments = scrcpyArgs,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
                 UseShellExecute = false,
                 CreateNoWindow = true,
             });
+            if (proc is null)
+            {
+                StatusLogText.Text = "Failed to start scrcpy process";
+                return;
+            }
+
+            StatusLogText.Text = $"Starting {pkg} via scrcpy...";
+            bool exitedEarly = await Task.Run(() => proc.WaitForExit(900));
+            if (exitedEarly && proc.ExitCode != 0)
+            {
+                string stderr = await proc.StandardError.ReadToEndAsync();
+                string stdout = await proc.StandardOutput.ReadToEndAsync();
+                string detail = !string.IsNullOrWhiteSpace(stderr) ? stderr : stdout;
+                string firstErr = detail.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .FirstOrDefault(l => l.Contains("ERROR", StringComparison.OrdinalIgnoreCase))
+                    ?? detail.Trim();
+                if (string.IsNullOrWhiteSpace(firstErr))
+                {
+                    firstErr = !string.IsNullOrWhiteSpace(adbConnectMsg)
+                        ? adbConnectMsg
+                        : $"scrcpy exited with code {proc.ExitCode}";
+                }
+                StatusLogText.Text = $"scrcpy failed: {firstErr}";
+                await RefreshAdbStatusAsync();
+                proc.Dispose();
+                return;
+            }
+
             StatusLogText.Text = $"Streaming {pkg}";
+            await RefreshAdbStatusAsync();
         }
         catch
         {
@@ -827,12 +1163,22 @@ public partial class MainWindow : Window
         {
             _clipboardHistory.RemoveAt(_clipboardHistory.Count - 1);
         }
+        UpdateEmptyStates();
+    }
+
+    private void OnClearClipboardHistory(object? sender, RoutedEventArgs e)
+    {
+        _clipboardHistory.Clear();
+        UpdateEmptyStates();
+        StatusLogText.Text = "Clipboard history cleared";
     }
 
     private async void OnClipboardWatchToggled(object? sender, RoutedEventArgs e)
     {
-        if (ClipboardWatchToggle is null) return;
+        if (_suppressSettingsEvents || ClipboardWatchToggle is null) return;
         _clipboardWatchEnabled = ClipboardWatchToggle.IsChecked == true;
+        _settings.ClipboardWatchEnabled = _clipboardWatchEnabled;
+        _settings.Save();
         await _server.SendClipboardWatchAsync(_clipboardWatchEnabled);
         StatusLogText.Text = _clipboardWatchEnabled ? "Auto clipboard sync enabled" : "Auto clipboard sync paused";
     }
@@ -843,6 +1189,10 @@ public partial class MainWindow : Window
         {
             SetDesktopClipboardAsync(text);
             await _server.SendClipboardAsync(text);
+            var original = btn.Content;
+            btn.Content = "Copied!";
+            await Task.Delay(1200);
+            btn.Content = original;
         }
     }
 
@@ -897,6 +1247,7 @@ public partial class MainWindow : Window
                 _visibleContacts.Add(c);
             }
         }
+        UpdateEmptyStates();
     }
 
     private async void OnCallContact(object? sender, RoutedEventArgs e)
@@ -969,7 +1320,7 @@ public partial class MainWindow : Window
         {
             MuteAppsPanel.Children.Add(new CheckBox
             {
-                Content = $"{app.Label} ({app.PackageName})",
+                Content = $"{app.DisplayLabel} ({app.PackageName})",
                 Tag = app.PackageName,
                 IsChecked = _mutedApps.Contains(app.PackageName),
             });
@@ -987,6 +1338,8 @@ public partial class MainWindow : Window
                 _mutedApps.Add(pkg);
             }
         }
+        _settings.MutedApps = _mutedApps.ToList();
+        _settings.Save();
         await _server.SendMutedAppsAsync(_mutedApps);
         StatusLogText.Text = $"Muted {_mutedApps.Count} app(s) from mirroring notifications";
     }
@@ -1058,6 +1411,7 @@ public partial class MainWindow : Window
                 args.Add("--no-audio");
                 break;
             case "both":
+                args.Add("--audio-source=playback");
                 args.Add("--audio-dup");
                 break;
         }
