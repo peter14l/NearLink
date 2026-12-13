@@ -52,6 +52,16 @@ class NearLinkNotificationListener : NotificationListenerService() {
             instance?.cancelNotification(key)
             replyActions.remove(key)
         }
+
+        fun emitActiveNotifications() {
+            val svc = instance ?: return
+            try {
+                svc.activeNotifications?.forEach { sbn ->
+                    svc.onNotificationPosted(sbn)
+                }
+            } catch (_: Exception) {
+            }
+        }
     }
 
     override fun onListenerConnected() {

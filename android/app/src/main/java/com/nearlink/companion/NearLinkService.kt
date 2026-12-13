@@ -33,12 +33,14 @@ import android.media.RingtoneManager
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.CallLog
 import android.provider.ContactsContract
 import android.provider.MediaStore
@@ -296,10 +298,13 @@ class NearLinkService : Service() {
     private val inboundChunks = HashMap<String, File>()
     private var tlsEnabled = true
     private var batteryReceiver: BroadcastReceiver? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
 
     override fun onCreate() {
         super.onCreate()
         instance = this
+        acquireKeepAliveLocks()
         createNotificationChannel()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIF_ID, buildNotification("Waiting to pair..."), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
@@ -396,10 +401,49 @@ class NearLinkService : Service() {
         unregisterCallStateListener()
         unregisterBatteryReceiver()
         disconnect()
+        releaseKeepAliveLocks()
         ioExecutor.shutdownNow()
         sendExecutor.shutdownNow()
         instance = null
         super.onDestroy()
+    }
+
+    private fun acquireKeepAliveLocks() {
+        try {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NearLink::ConnectionLock").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        } catch (_: Exception) {
+        }
+        try {
+            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            } else {
+                @Suppress("DEPRECATION")
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            }
+            wifiLock = wm.createWifiLock(mode, "NearLink::WifiLock").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun releaseKeepAliveLocks() {
+        try {
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+        } catch (_: Exception) {
+        }
+        wakeLock = null
+        try {
+            if (wifiLock?.isHeld == true) wifiLock?.release()
+        } catch (_: Exception) {
+        }
+        wifiLock = null
     }
 
     private fun startAutoReconnectLoop() {
@@ -632,6 +676,7 @@ class NearLinkService : Service() {
                 updateStatus(if (viaRelay) "Connected to $pcName (internet)" else "Connected to $pcName", true)
                 sendDeviceStatus()
                 sendWallpaper()
+                NearLinkNotificationListener.emitActiveNotifications()
 
                 while (true) {
                     val msg = readFrame(inp) ?: break
