@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -46,7 +47,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        this.Icon = new WindowIcon(new Bitmap("avares://NearLink/app_icon.png"));
+        using var iconStream = AssetLoader.Open(new Uri("avares://NearLink/app_icon.png"));
+        this.Icon = new WindowIcon(iconStream);
         NotificationsList.ItemsSource = _visibleNotifications;
         SmsList.ItemsSource = _smsMessages;
         CallHistoryList.ItemsSource = _callHistory;
