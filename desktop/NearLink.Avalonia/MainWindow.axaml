@@ -606,25 +606,25 @@
                         <StackPanel Spacing="10">
                             <TextBlock Text="scrcpy Streaming Presets" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}" />
                             <Grid ColumnDefinitions="*,*,*,*" RowDefinitions="Auto,Auto">
-                                <ToggleSwitch x:Name="ScrcpyCurtainToggle" Grid.Row="0" Grid.Column="0" Margin="0,0,8,8" OnContent="Curtain on" OffContent="Curtain off" IsChecked="True" IsCheckedChanged="OnScrcpyPresetChanged" />
-                                <ComboBox x:Name="ScrcpyAudioCombo" Grid.Row="0" Grid.Column="1" Margin="0,0,8,8" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="OnScrcpyPresetChanged">
+                                <ToggleSwitch x:Name="ScrcpyCurtainToggle" Grid.Row="0" Grid.Column="0" Margin="0,0,8,8" OnContent="Curtain on" OffContent="Curtain off" IsChecked="True" IsCheckedChanged="OnScrcpyCurtainChanged" />
+                                <ComboBox x:Name="ScrcpyAudioCombo" Grid.Row="0" Grid.Column="1" Margin="0,0,8,8" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="OnScrcpyComboChanged">
                                     <ComboBoxItem Content="Audio: PC only" Tag="pc" />
                                     <ComboBoxItem Content="Audio: Phone only" Tag="phone" />
                                     <ComboBoxItem Content="Audio: Both" Tag="both" />
                                     <ComboBoxItem Content="Audio: Muted" Tag="off" />
                                 </ComboBox>
-                                <ComboBox x:Name="ScrcpyBitrateCombo" Grid.Row="0" Grid.Column="2" Margin="0,0,8,8" SelectedIndex="2" HorizontalAlignment="Stretch" SelectionChanged="OnScrcpyPresetChanged">
+                                <ComboBox x:Name="ScrcpyBitrateCombo" Grid.Row="0" Grid.Column="2" Margin="0,0,8,8" SelectedIndex="2" HorizontalAlignment="Stretch" SelectionChanged="OnScrcpyComboChanged">
                                     <ComboBoxItem Content="2 Mbps" Tag="2M" />
                                     <ComboBoxItem Content="4 Mbps" Tag="4M" />
                                     <ComboBoxItem Content="8 Mbps" Tag="8M" />
                                     <ComboBoxItem Content="16 Mbps" Tag="16M" />
                                 </ComboBox>
-                                <ComboBox x:Name="ScrcpyFpsCombo" Grid.Row="0" Grid.Column="3" Margin="0,0,0,8" SelectedIndex="1" HorizontalAlignment="Stretch" SelectionChanged="OnScrcpyPresetChanged">
+                                <ComboBox x:Name="ScrcpyFpsCombo" Grid.Row="0" Grid.Column="3" Margin="0,0,0,8" SelectedIndex="1" HorizontalAlignment="Stretch" SelectionChanged="OnScrcpyComboChanged">
                                     <ComboBoxItem Content="30 FPS" Tag="30" />
                                     <ComboBoxItem Content="60 FPS" Tag="60" />
                                     <ComboBoxItem Content="90 FPS" Tag="90" />
                                 </ComboBox>
-                                <ComboBox x:Name="ScrcpyDisplayCombo" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Margin="0,0,8,0" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="OnScrcpyPresetChanged">
+                                <ComboBox x:Name="ScrcpyDisplayCombo" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Margin="0,0,8,0" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="OnScrcpyComboChanged">
                                     <ComboBoxItem Content="720 × 1440 · 410 × 820 window" Tag="720x1440/280,410,820" />
                                     <ComboBoxItem Content="1080 × 2400 · 480 × 960 window" Tag="1080x2400/420,480,960" />
                                     <ComboBoxItem Content="Native display (no overlay)" Tag="native" />

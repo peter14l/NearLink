@@ -599,7 +599,10 @@ public partial class MainWindow : Window
             : "Notifications: in-app floating popup";
     }
 
-    private void OnScrcpyPresetChanged(object? sender, EventArgs e)
+    private void OnScrcpyCurtainChanged(object? sender, RoutedEventArgs e) => SaveScrcpyPresets();
+    private void OnScrcpyComboChanged(object? sender, SelectionChangedEventArgs e) => SaveScrcpyPresets();
+
+    private void SaveScrcpyPresets()
     {
         if (_suppressSettingsEvents) return;
         if (ScrcpyCurtainToggle is not null) _settings.ScrcpyCurtain = ScrcpyCurtainToggle.IsChecked == true;
