@@ -1,6 +1,6 @@
 # Maintainer: Shreyas Sengupta <peter_parker_2008@outlook.com>
 pkgname=nearlink-bin
-pkgver=0.3.1
+pkgver=0.3.2
 pkgrel=1
 pkgdesc="Lightweight Phone Link replacement for Linux (Avalonia UI)"
 arch=('x86_64')
