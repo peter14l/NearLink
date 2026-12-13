@@ -1,0 +1,33 @@
+# Maintainer: Shreyas Sengupta <peter_parker_2008@outlook.com>
+pkgname=nearlink-bin
+pkgver=0.3.1
+pkgrel=1
+pkgdesc="Lightweight Phone Link replacement for Linux (Avalonia UI)"
+arch=('x86_64')
+url="https://github.com/peter14l/NearLink"
+license=('custom')
+depends=('glibc' 'libgcc' 'libstdc++' 'icu' 'krb5' 'libunwind' 'zlib' 'openssl-3')
+optdepends=(
+    'scrcpy: Android app streaming'
+    'android-tools: Wireless ADB pairing and app streaming'
+)
+provides=('nearlink')
+conflicts=('nearlink')
+# Stripping corrupts .NET PublishSingleFile self-extracting executables.
+options=('!strip')
+source=("NearLink-linux-x64-${pkgver}.tar.gz::https://github.com/peter14l/NearLink/releases/download/v${pkgver}/NearLink-linux-x64.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+    install -Dm755 "${srcdir}/NearLink" "${pkgdir}/usr/lib/nearlink/NearLink"
+    install -d "${pkgdir}/usr/bin"
+    ln -s "/usr/lib/nearlink/NearLink" "${pkgdir}/usr/bin/nearlink"
+
+    if [[ -f "${srcdir}/app_icon.png" ]]; then
+        install -Dm644 "${srcdir}/app_icon.png" "${pkgdir}/usr/share/icons/hicolor/512x512/apps/nearlink.png"
+    fi
+
+    if [[ -f "${srcdir}/nearlink.desktop" ]]; then
+        install -Dm644 "${srcdir}/nearlink.desktop" "${pkgdir}/usr/share/applications/nearlink.desktop"
+    fi
+}

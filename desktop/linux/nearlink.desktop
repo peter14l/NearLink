@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=NearLink
+GenericName=Phone Link Replacement
+Comment=Sync notifications, SMS, calls, files, clipboard, and photos with Android
+Exec=nearlink
+Icon=nearlink
+Terminal=false
+Categories=Network;Utility;
+Keywords=phone;android;notifications;sms;clipboard;scrcpy;
+StartupWMClass=NearLink
